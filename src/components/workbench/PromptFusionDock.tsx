@@ -13,7 +13,7 @@ import {
   type RefObject,
   type HTMLAttributes,
 } from "react";
-import { ArrowUp, MessageSquare, Square, X } from "lucide-react";
+import { ArrowUp, Check, FileText, Loader2, MessageSquare, Settings2, Sparkles, Square, X } from "lucide-react";
 import type {
   AiAssistantContextImage,
   AiAssistantResizeHandlers,
@@ -25,7 +25,9 @@ import { extractCanvasClipboardItems } from "@/components/canvas/canvas-clipboar
 import type { GeneratedImage } from "@/components/canvas/image-node-model";
 import { isSendEnter } from "@/lib/send-on-enter";
 import { ASSISTANT_WIDTHS, useAssistantWidth } from "@/lib/assistant-width";
+import { FUSION_CAPSULE_DURATION, useFusionCapsule } from "./use-fusion-capsule";
 import "./prompt-fusion.css";
+import "./prompt-fusion-capsule.css";
 import "@/components/assistant/conversation-theme.css";
 
 interface DockResizePointerHandlers {
@@ -45,6 +47,10 @@ interface Props {
   dockSide?: "left" | "right" | null;
   collapsed?: boolean;
   dragging?: boolean;
+  autoCollapseToCapsule?: boolean;
+  activeTaskCount?: number;
+  activityLabel?: string;
+  needsSetup?: boolean;
   resizePointerHandlers?: AiAssistantResizeHandlers;
   dockResizePointerHandlers?: DockResizePointerHandlers;
   headerPointerHandlers?: Pick<
@@ -98,6 +104,11 @@ export function PromptFusionDock(props: Props): React.ReactElement {
   const panelAnimation = useRef<Animation | null>(null);
   const paddingAnimation = useRef<Animation | null>(null);
   const conversationAnimation = useRef<Animation | null>(null);
+  const placementAnimation = useRef<Animation | null>(null);
+  const placementRect = useRef<DOMRect | null>(null);
+  const placementRadius = useRef("");
+  const placementPadding = useRef("");
+  const placementSide = useRef(props.dockSide ?? null);
   const previousPadding = useRef<string | null>(null);
   const previousConversationHeight = useRef(0);
   const previousExpanded = useRef(false);
@@ -112,6 +123,116 @@ export function PromptFusionDock(props: Props): React.ReactElement {
   const previousConfirmation = useRef(hasConfirmation);
   const conversationOpen =
     assistantModeEnabled && (props.open || Boolean(props.dockSide));
+  const { compact: capsule, expand: expandCapsule, keepExpanded } = useFusionCapsule({
+    enabled: Boolean(props.autoCollapseToCapsule && !props.dockSide && !props.collapsed),
+    blocked: Boolean(props.dragging || hasConfirmation || props.inputDisabled || preview),
+    panelRef: dockRef,
+    onCollapse: () => {
+      const dock = dockRef.current;
+      placementRect.current = dock?.getBoundingClientRect() ?? null;
+      if (dock) {
+        placementRadius.current = getComputedStyle(dock).borderRadius;
+        const composer = dock.querySelector<HTMLElement>(".prompt-fusion-composer");
+        placementPadding.current = composer ? getComputedStyle(composer).padding : "";
+      }
+      props.onOpenChange(false);
+    }
+  });
+  const placementCapsule = useRef(capsule);
+  const activeTasks = props.activeTaskCount ?? 0;
+  const capsuleBusy = props.busy || activeTasks > 0;
+  const hadActivity = useRef(capsuleBusy);
+  const [taskFinished, setTaskFinished] = useState(false);
+  useEffect(() => {
+    if (capsuleBusy) setTaskFinished(false);
+    else if (hadActivity.current) setTaskFinished(true);
+    hadActivity.current = capsuleBusy;
+  }, [capsuleBusy]);
+  useEffect(() => { setTaskFinished(false); }, [props.value, props.directValue]);
+  useLayoutEffect(() => {
+    if (props.open && capsule) expandCapsule();
+  }, [props.open, capsule, expandCapsule]);
+  const hasDraft = Boolean((assistantModeEnabled ? props.value : props.getDirectValue?.() ?? props.directValue).trim());
+  const capsuleStatus = props.needsSetup ? uiText("需要配置模型")
+    : props.busy ? props.activityLabel || uiText("正在处理")
+    : activeTasks > 0 ? uiText("{{ui:0}} 项任务进行中", [activeTasks])
+    : taskFinished ? uiText("任务已结束")
+    : hasDraft ? uiText("草稿已保留") : uiText("开始创作");
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    if (!dock) return;
+    const from = placementRect.current;
+    const side = props.dockSide ?? null;
+    const capsuleChanged = placementCapsule.current !== capsule;
+    const changed = placementSide.current !== side || capsuleChanged;
+    placementSide.current = side;
+    placementCapsule.current = capsule;
+    if (changed) {
+      // 旧的会话高度动画不能参与新目标尺寸的测量。
+      panelAnimation.current?.cancel();
+      paddingAnimation.current?.cancel();
+      panelAnimation.current = null;
+      paddingAnimation.current = null;
+    }
+    const to = dock.getBoundingClientRect();
+    const fromRadius = placementRadius.current;
+    const toRadius = getComputedStyle(dock).borderRadius;
+    placementRadius.current = toRadius;
+    placementRect.current = to;
+    if (!changed || !from || props.dragging || !dock.animate ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+    // 用同一次尺寸过渡连接两种外观；拖动过的输入区也从原位置连续收回。
+    const horizontalAnchor = side === "right" ? 1 : side === "left" ? 0 : 0.5;
+    const verticalAnchor = side ? 0 : 1;
+    const offsetX = from.left - to.left + (from.width - to.width) * horizontalAnchor;
+    const offsetY = from.top - to.top + (from.height - to.height) * verticalAnchor;
+    const movingCapsule = capsuleChanged && (Math.abs(offsetX) > 0.5 || Math.abs(offsetY) > 0.5);
+    const frames: Keyframe[] = capsuleChanged ? [
+      { width: `${from.width}px`, height: `${from.height}px`, borderRadius: fromRadius,
+        ...(movingCapsule ? { translate: `${offsetX}px ${offsetY}px` } : {}) },
+      { width: `${to.width}px`, height: `${to.height}px`, borderRadius: toRadius,
+        ...(movingCapsule ? { translate: "0px 0px" } : {}) }
+    ] : [
+      {
+        translate: `${from.left - to.left + (from.width - to.width) * horizontalAnchor}px ${from.top - to.top + (from.height - to.height) * verticalAnchor}px`,
+        width: `${from.width}px`, height: `${from.height}px`
+      },
+      { translate: "0px 0px", width: `${to.width}px`, height: `${to.height}px` }
+    ];
+    if (capsuleChanged) {
+      dock.setAttribute("data-fusion-sizing", capsule ? "collapse" : "expand");
+      if (capsule) {
+        dock.style.setProperty("--fusion-exit-width", `${from.width}px`);
+        dock.style.setProperty("--fusion-exit-padding", placementPadding.current);
+        if (previousExpanded.current) setConversationLeaving(true);
+      }
+    }
+    const animation = dock.animate(frames, {
+      duration: capsuleChanged ? FUSION_CAPSULE_DURATION : side ? 360 : 300,
+      easing: capsuleChanged ? "ease-out" : "cubic-bezier(.16,1,.3,1)",
+      fill: "both"
+    });
+    placementAnimation.current = animation;
+    animation.onfinish = () => {
+      if (placementAnimation.current !== animation) return;
+      dock.removeAttribute("data-fusion-sizing");
+      dock.style.removeProperty("--fusion-exit-width");
+      dock.style.removeProperty("--fusion-exit-padding");
+      animation.cancel();
+      placementAnimation.current = null;
+      placementRect.current = dock.getBoundingClientRect();
+      previousHeight.current = placementRect.current.height;
+      if (capsuleChanged) setConversationLeaving(false);
+    };
+    return () => {
+      dock.removeAttribute("data-fusion-sizing");
+      dock.style.removeProperty("--fusion-exit-width");
+      dock.style.removeProperty("--fusion-exit-padding");
+      animation.cancel();
+      if (placementAnimation.current === animation) placementAnimation.current = null;
+    };
+  }, [props.dockSide, props.dragging, capsule, dockRef]);
   useLayoutEffect(() => {
     const composer = composerRef.current;
     if (!composer) return;
@@ -187,6 +308,9 @@ export function PromptFusionDock(props: Props): React.ReactElement {
       if (dock && panelAnimation.current?.playState !== "running") {
         previousHeight.current = dock.getBoundingClientRect().height;
       }
+      if (dock && placementAnimation.current?.playState !== "running") {
+        placementRect.current = dock.getBoundingClientRect();
+      }
     });
     observer.observe(composer);
     if (dockRef.current) observer.observe(dockRef.current);
@@ -194,7 +318,7 @@ export function PromptFusionDock(props: Props): React.ReactElement {
   }, [dockRef]);
   const { open, dockSide, collapsed, dragging, onOpenChange } = props;
   useEffect(() => {
-    if (!open || dockSide || collapsed || dragging) return;
+    if (!open || dockSide || collapsed || dragging || props.autoCollapseToCapsule) return;
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target;
       if (!(target instanceof Element) || dockRef.current?.contains(target))
@@ -214,7 +338,7 @@ export function PromptFusionDock(props: Props): React.ReactElement {
     document.addEventListener("pointerdown", onPointerDown, true);
     return () =>
       document.removeEventListener("pointerdown", onPointerDown, true);
-  }, [open, dockSide, collapsed, dragging, onOpenChange, dockRef]);
+  }, [open, dockSide, collapsed, dragging, onOpenChange, dockRef, props.autoCollapseToCapsule]);
   const submit = (): void => {
     if (
       !assistantEnabled ||
@@ -249,9 +373,10 @@ export function PromptFusionDock(props: Props): React.ReactElement {
     if (conversationOpen && conversation) {
       previousConversationHeight.current = conversation.getBoundingClientRect().height;
     }
-    setConversationLeaving(false);
+    // 胶囊过渡负责会话退场，不能在外壳开始收缩时先把会话隐藏。
+    if (!(capsule && placementAnimation.current?.playState === "running")) setConversationLeaving(false);
     if (
-      props.dragging || wasDragging || props.dockSide || from === null ||
+      props.dragging || wasDragging || props.dockSide || placementAnimation.current?.playState === "running" || from === null ||
       !dock.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
     ) return;
 
@@ -304,7 +429,7 @@ export function PromptFusionDock(props: Props): React.ReactElement {
       conversationAnimation.current = null;
       dock.removeAttribute("data-fusion-transition");
     };
-  }, [conversationOpen, assistantModeEnabled, mode, props.dockSide, props.dragging, dockRef]);
+  }, [conversationOpen, assistantModeEnabled, mode, props.dockSide, props.dragging, dockRef, capsule]);
   useEffect(() => {
     if (!inputRef.current) return;
     inputRef.current.style.height = "56px";
@@ -316,10 +441,22 @@ export function PromptFusionDock(props: Props): React.ReactElement {
     <div
       ref={dockRef}
       className="prompt-fusion nodrag nopan nowheel"
+      onPointerDownCapture={keepExpanded}
+      onFocusCapture={keepExpanded}
+      onClickCapture={() => {
+        placementRect.current = dockRef.current?.getBoundingClientRect() ?? null;
+        if (dockRef.current) placementRadius.current = getComputedStyle(dockRef.current).borderRadius;
+      }}
       style={
         {
           "--assistant-width": `${ASSISTANT_WIDTHS[width]}px`,
           ...props.panelStyle,
+          ...(capsule ? {
+            position: "absolute", left: props.rightRailOpen ? "calc((100% - 352px) / 2)" : "50%",
+            right: "auto", top: "auto", bottom: 20, transform: "translateX(-50%)",
+            width: "max-content", maxWidth: `min(280px, calc(100% - ${props.rightRailOpen ? 392 : 32}px))`,
+            height: "var(--fusion-capsule-height, 36px)", maxHeight: "none"
+          } : {})
         } as CSSProperties
       }
       onPointerMove={props.headerPointerHandlers?.onPointerMove}
@@ -336,6 +473,7 @@ export function PromptFusionDock(props: Props): React.ReactElement {
       data-fusion-mode={mode}
       data-assistant-enabled={assistantEnabled}
       data-fusion-expanded={conversationOpen}
+      data-fusion-capsule={capsule || undefined}
       data-tour="prompt-card"
       aria-label={uiText("融合创作助手")}
     >
@@ -343,6 +481,7 @@ export function PromptFusionDock(props: Props): React.ReactElement {
         <>
           <button
             type="button"
+            inert={capsule}
             className="prompt-fusion-expand-handle"
             aria-label={uiText(
               conversationOpen ? "收起创作助手" : "展开创作助手",
@@ -405,6 +544,8 @@ export function PromptFusionDock(props: Props): React.ReactElement {
       <div
         className="prompt-fusion-composer"
         data-confirming={hasConfirmation || undefined}
+        inert={capsule}
+        aria-hidden={capsule || undefined}
       >
         <div ref={composerRef} className="prompt-fusion-composer-swap">
           {hasConfirmation ? (
@@ -570,7 +711,20 @@ export function PromptFusionDock(props: Props): React.ReactElement {
           </div>
         </div>
       </div>
-      {props.open && !props.dockSide && resizePointerHandlers
+      {props.autoCollapseToCapsule ? (
+        <div className="prompt-fusion-capsule" inert={!capsule} aria-hidden={!capsule}>
+          <button type="button" className="prompt-fusion-capsule-open" aria-label={uiText("展开创作输入区")} title={uiText("展开创作输入区")} aria-expanded={!capsule} onClick={expandCapsule}>
+            <span className="prompt-fusion-capsule-icon" aria-hidden="true">
+              {props.needsSetup ? <Settings2 />
+                : capsuleBusy ? <Loader2 className="animate-spin motion-reduce:animate-none" />
+                : taskFinished ? <Check /> : hasDraft ? <FileText /> : <Sparkles />}
+            </span>
+            <span className="prompt-fusion-capsule-status" role="status" aria-live="polite">{capsuleStatus}</span>
+          </button>
+          {props.busy ? <button type="button" className="prompt-fusion-capsule-stop" aria-label={uiText("停止")} onClick={props.onStop}><Square aria-hidden="true" /></button> : null}
+        </div>
+      ) : null}
+      {props.open && !props.dockSide && !capsule && resizePointerHandlers
         ? (["nw", "ne", "sw", "se"] as const).map((corner) => (
             <button
               key={corner}

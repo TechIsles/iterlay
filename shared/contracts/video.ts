@@ -26,6 +26,7 @@ export type VideoGenerationJobStatus =
   | "cancelled";
 
 export interface VideoGenerationInput {
+  agentSessionId?: string;
   /** 漫剧视频提交固定的首尾帧上下文和幂等提交身份。 */
   comicDramaContextSnapshot?: ComicVideoContextSnapshot;
   inputFingerprint?: string;

@@ -13,6 +13,8 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   BookOpen,
+  StickyNote,
+  Link2,
   Code2,
   ChevronsLeft,
   ChevronsRight,
@@ -49,6 +51,8 @@ export interface CanvasCreateNodeItem {
 const BUILTIN_CREATE_ITEMS: Readonly<Record<string, Omit<CanvasCreateNodeItem, "type">>> = {
   imageNode: { label: "图片", description: "导入或承载画布图片", icon: ImageIcon },
   codeCanvasNode: { label: "Canvas", description: "运行 HTML、React 或 Vue 代码", icon: Code2 },
+  noteNode: { label: "便签", description: "记录说明、想法与待确认事项", icon: StickyNote },
+  linkNode: { label: "链接卡片", description: "保存参考网址、标题和说明", icon: Link2 },
   textNode: { label: "文本", description: "编写提示词、说明或备注", icon: Type },
   generationNode: { label: "图片生成", description: "组合上游输入并运行生成", icon: ImageIcon },
   videoNode: { label: "视频", description: "播放或承载画布视频", icon: Video },
@@ -122,7 +126,7 @@ export function CanvasNodeCreateMenu({
         "canvas-overlay-menu nodrag nopan nowheel absolute w-64 max-w-[calc(100%-16px)] select-none overflow-y-auto rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md",
         className
       )}
-      style={{ left: anchor.x, top: anchor.y }}
+      style={{ left: anchor.x, top: anchor.y, maxHeight: `calc(100% - ${anchor.y + 8}px)` }}
       onKeyDown={handleKeyDown}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}

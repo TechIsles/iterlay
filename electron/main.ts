@@ -450,7 +450,7 @@ app.whenReady().then(async () => {
     if (image.isEmpty()) return null;
     const { width, height } = image.getSize();
     return width > 0 && height > 0 ? { width, height } : null;
-  })));
+  })), async (id) => await history.getJob(id) ?? undefined);
 
   const boardImageTrash = new BoardImageTrashStore(dataDir);
   const assets = new AssetStore(dataDir);

@@ -98,6 +98,7 @@ export async function importBoardBuffer(buffer: Buffer, dependencies: BoardImpor
           .map((version) => ({
             ...version,
             imagePath: pathMap.get(version.imagePath)!,
+            original: version.original && pathMap.has(version.original.imagePath) ? { ...version.original, imagePath: pathMap.get(version.original.imagePath)! } : undefined,
             jobId: jobIdMap.get(version.jobId) ?? version.jobId
           }));
         const activeIndex = versions?.findIndex((version) => version.imagePath === pathMap.get(node.imagePath));
@@ -105,6 +106,7 @@ export async function importBoardBuffer(buffer: Buffer, dependencies: BoardImpor
           ...node,
           id,
           imagePath: pathMap.get(node.imagePath)!,
+          original: node.original && pathMap.has(node.original.imagePath) ? { ...node.original, imagePath: pathMap.get(node.original.imagePath)! } : undefined,
           finalVersion: remapFinalVersion(node.finalVersion,p=>pathMap.get(p)??`missing/${path.basename(p)}`,id=>jobIdMap.get(id)??id),
           jobId: jobIdMap.get(node.jobId) ?? node.jobId,
           derivation:

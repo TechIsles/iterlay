@@ -1,14 +1,85 @@
-.settings-content-panel { display: flex; min-height: 0; min-width: 0; flex: 1; flex-direction: column; overflow: hidden; }
-.settings-sidebar { overflow-y: auto; scrollbar-width: thin; }
-.settings-subnavigation { display: flex; min-width: 0; flex-direction: column; gap: 2px; margin: 0 0 8px 16px; padding: 2px 0 2px 12px; border-left: 1px solid hsl(var(--border)); }
-.settings-subnavigation button { min-height: 32px; padding: 6px 8px; border-radius: 5px; text-align: left; color: hsl(var(--muted-foreground)); font-size: 11px; line-height: 20px; transition: color .15s ease, background .15s ease; }
-.settings-subnavigation button:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
-.settings-subnavigation button[aria-current=page] { color: hsl(var(--settings-accent-ink)); background: hsl(var(--accent)); font-weight: 500; }
-.settings-subnavigation button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
-.settings-group--subpage > h3 { display: none; }
-@media (max-width: 639px) {
-  .settings-sidebar { width: 136px; padding: 0 8px; }
-  .settings-sidebar .settings-nav-item > span { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
-  .settings-subnavigation { margin-left: 10px; padding-left: 6px; }
+.settings-content-panel {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
 }
-@media (prefers-reduced-motion: reduce) { .settings-subnavigation button { transition: none; } }
+.settings-sidebar {
+  display: flex;
+  width: clamp(164px, 23vw, 208px);
+  flex: 0 0 auto;
+  flex-direction: column;
+  border-inline-end: 1px solid hsl(var(--settings-line));
+  background: hsl(var(--settings-nav));
+}
+.settings-sidebar-heading {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  gap: 9px;
+  padding-inline: 20px;
+  color: hsl(var(--foreground));
+  font-size: 15px;
+  font-weight: 650;
+}
+.settings-sidebar-heading > svg { width: 17px; height: 17px; }
+.settings-navigation {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 0 10px 16px;
+  scrollbar-width: thin;
+}
+.settings-navigation-group { display: flex; flex-direction: column; gap: 2px; }
+.settings-navigation-group-title {
+  padding: 4px 10px;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 550;
+}
+.settings-navigation .settings-nav-item {
+  display: flex;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: hsl(var(--foreground));
+  text-align: start;
+  font-size: 13px;
+  line-height: 18px;
+  transition: background-color 150ms, color 150ms;
+}
+.settings-nav-item > svg { width: 15px; height: 15px; flex-shrink: 0; stroke-width: 1.75; }
+.settings-nav-item > span { overflow-wrap: anywhere; }
+.settings-navigation .settings-nav-item:hover { background: hsl(var(--muted)); }
+.settings-navigation .settings-nav-item--active,
+.settings-navigation .settings-nav-item--active:hover {
+  background: hsl(var(--accent));
+  color: hsl(var(--settings-accent-ink));
+  font-weight: 650;
+}
+.settings-navigation .settings-nav-item:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.settings-loading { display: grid; gap: 18px; padding: 24px 28px; }
+@media (max-width: 639px) {
+  .settings-frame { flex-direction: column; }
+  .settings-frame .settings-sidebar { width: auto; border-inline-end: 0; border-bottom: 1px solid hsl(var(--settings-line)); }
+  .settings-sidebar-heading { min-height: 52px; padding-inline: 16px; }
+  .settings-navigation { flex-direction: row; gap: 10px; overflow: auto hidden; padding: 0 10px 8px; }
+  .settings-navigation-group { flex-direction: row; flex: 0 0 auto; }
+  .settings-navigation-group + .settings-navigation-group { border-inline-start: 1px solid hsl(var(--settings-line)); padding-inline-start: 10px; }
+  .settings-navigation-group-title { display: none; }
+  .settings-navigation .settings-nav-item > span { white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-navigation .settings-nav-item { transition: none; }
+}

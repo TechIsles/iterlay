@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { CANVAS_EDITOR_FLUSH_EVENT } from "@shared/types";
 
 export const NODE_INPUT_COMMIT_DELAY_MS = 400;
 
@@ -79,5 +80,9 @@ export function useDebouncedNodeCommit<T>(
   }, [flush]);
 
   useEffect(() => () => flush(), [flush]);
+  useEffect(() => {
+    window.addEventListener(CANVAS_EDITOR_FLUSH_EVENT, flush);
+    return () => window.removeEventListener(CANVAS_EDITOR_FLUSH_EVENT, flush);
+  }, [flush]);
   return { schedule, flush, finish, cancel };
 }

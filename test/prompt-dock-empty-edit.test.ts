@@ -55,6 +55,23 @@ describe("prompt dock empty edit lifecycle", () => {
         expect(expanded()).toBe("true");
         await render("two");
         expect(expanded()).toBe("false");
+        await act(async () => root.render(createElement(I18nProvider, null, createElement(PromptDock, {
+          ...props,
+          input: { ...props.input, workflowMode: "edit" },
+          editTarget: { path: "/tmp/edit.png", dataUrl: "data:image/png;base64,AA==" }
+        }))));
+        const editDock = container.querySelector<HTMLElement>(".prompt-fusion");
+        expect(editDock?.getAttribute("data-assistant-dock-side")).toBe("right");
+        expect(editDock?.style.width).toBe("360px");
+        expect(editDock?.getAttribute("data-fusion-mode")).toBe("generate");
+        const promptEditor = container.querySelector('[data-prompt-editor]');
+        await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="缩小为悬浮输入框"]')!.click());
+        expect(editDock?.getAttribute("data-assistant-dock-side")).toBe("floating");
+        expect(editDock?.hasAttribute("data-assistant-dock-collapsed")).toBe(false);
+        expect(container.querySelector('[data-prompt-editor]')).toBe(promptEditor);
+        await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="恢复编辑侧栏"]')!.click());
+        expect(editDock?.getAttribute("data-assistant-dock-side")).toBe("right");
+        expect(container.querySelector('[data-prompt-editor]')).toBe(promptEditor);
         await render("two", false);
         await render("two");
         expect(expanded()).toBe("false");

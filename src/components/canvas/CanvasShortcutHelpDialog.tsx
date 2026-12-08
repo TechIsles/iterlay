@@ -3,6 +3,7 @@ import { Command, ImagePlus, MousePointer2, Navigation, Pencil } from "lucide-re
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CANVAS_TOOL_HINTS } from "./CanvasToolHint";
 import { getAssistantShortcutDescriptor } from "@/lib/assistant-shortcut";
+import { getCommandPaletteShortcut } from "@/lib/command-palette";
 
 interface CanvasShortcutHelpDialogProps {
   open: boolean;
@@ -55,6 +56,7 @@ const groups = [
     title: "导航与视图",
     icon: Navigation,
     shortcuts: [
+      ["命令面板", getCommandPaletteShortcut().label],
       ["聚焦提示词", "/"],
       ["切换 AI 助手", ASSISTANT_SHORTCUT],
       ["适应整个画板", "Shift 1"],

@@ -49,6 +49,8 @@ describe("canvas interaction overlays", () => {
     expect(registeredCanvasCreateItems().map((item) => item.type)).toEqual([
       "imageNode",
       "codeCanvasNode",
+      "noteNode",
+      "linkNode",
       "textNode",
       "generationNode",
       "videoNode",

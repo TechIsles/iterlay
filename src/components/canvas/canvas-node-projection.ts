@@ -4,6 +4,7 @@ import type {
   BoardComicDramaEntryNode,
   ComicDramaBoardNode,
   BoardTextNode,
+  BoardLinkNode,
   BoardCanvasNode,
   BoardVideoGenerationNode,
   BoardVideoNode,
@@ -57,7 +58,7 @@ export type PersistedVideoNode = BoardVideoNode | {
 
 export type PersistedVideoGenerationNode = BoardVideoGenerationNode;
 
-export type CanvasWorkflowNode = BoardCanvasNode | BoardTextNode | BoardGenerationNode | PersistedVideoNode | PersistedVideoGenerationNode | ComicDramaBoardNode | BoardComicDramaEntryNode | BoardVideoSequenceEntryNode;
+export type CanvasWorkflowNode = BoardCanvasNode | BoardTextNode | BoardLinkNode | BoardGenerationNode | PersistedVideoNode | PersistedVideoGenerationNode | ComicDramaBoardNode | BoardComicDramaEntryNode | BoardVideoSequenceEntryNode;
 type GenerationNodeBaseData = Omit<GenerationNodeData, "referenceImages" | "upstreamPrompt">;
 
 export interface CanvasWorkflowNodeProjectionContext {
@@ -67,6 +68,7 @@ export interface CanvasWorkflowNodeProjectionContext {
 export interface CanvasNodeProjectionBindings {
   imageData: (image: GeneratedImage) => Omit<ImageNodeData, "image">;
   canvasData?: (node: BoardCanvasNode) => Record<string, unknown>;
+  linkData?: (node: BoardLinkNode) => Record<string, unknown>;
   textData: (node: BoardTextNode, context: CanvasWorkflowNodeProjectionContext) => TextNodeData;
   generationData: (
     node: BoardGenerationNode,
@@ -108,7 +110,7 @@ export function patchCanvasWorkflowNode(
   const dataPatch = patch as Record<string, unknown>;
   let changed = false;
   const next = nodes.map((node) => {
-    if (node.id !== id || !["codeCanvasNode", "textNode", "generationNode", "videoNode", "videoGenerationNode", "comicSettingNode", "comicCharacterNode", "comicSegmentNode", "comicDramaEntryNode"].includes(node.type ?? "")) return node;
+    if (node.id !== id || !["codeCanvasNode", "textNode", "noteNode", "linkNode", "generationNode", "videoNode", "videoGenerationNode", "comicSettingNode", "comicCharacterNode", "comicSegmentNode", "comicDramaEntryNode"].includes(node.type ?? "")) return node;
     const dataChanged = Object.entries(dataPatch).some(([key, value]) => node.data[key] !== value);
     const heightChanged = height !== undefined && node.height !== height;
     if (!dataChanged && !heightChanged) return node;
@@ -185,7 +187,11 @@ export function projectCanvasNodes(input: CanvasNodeProjectionInput): CanvasNode
       ?? persistedPosition
       ?? { x: maxRight + NODE_GAP, y: minTop };
     const type = projectedWorkflowNodeType(workflowNode);
-    const { width, height: defaultHeight } = projectedWorkflowNodeSize(type);
+    const defaults = workflowNode.type === "link" && workflowNode.viewMode === "preview"
+      ? { width: 800, height: 560 } : projectedWorkflowNodeSize(type);
+    const plainText = workflowNode.type === "link" || (workflowNode.type === "text" && (workflowNode.presentation === "plain" || workflowNode.presentation === "note"));
+    const width = plainText ? workflowNode.displayWidth ?? defaults.width : defaults.width;
+    const defaultHeight = workflowNode.type === "text" && workflowNode.presentation === "plain" ? 48 : defaults.height;
     const videoMedia = workflowNode.type === "video"
       ? "video" in workflowNode ? workflowNode.video
         : workflowNode.versions?.length
@@ -317,9 +323,10 @@ function parseVideoAspectRatio(value: string | undefined): number | undefined {
   return width > 0 && height > 0 ? width / height : undefined;
 }
 
-function projectedWorkflowNodeType(node: CanvasWorkflowNode): "codeCanvasNode" | "textNode" | "generationNode" | "videoNode" | "videoGenerationNode" | "comicSettingNode" | "comicCharacterNode" | "comicSegmentNode" | "comicDramaEntryNode" | "videoSequenceEntryNode" {
+function projectedWorkflowNodeType(node: CanvasWorkflowNode): "codeCanvasNode" | "textNode" | "noteNode" | "linkNode" | "generationNode" | "videoNode" | "videoGenerationNode" | "comicSettingNode" | "comicCharacterNode" | "comicSegmentNode" | "comicDramaEntryNode" | "videoSequenceEntryNode" {
   if (node.type === "canvas") return "codeCanvasNode";
-  if (node.type === "text") return "textNode";
+  if (node.type === "text") return node.presentation === "note" ? "noteNode" : "textNode";
+  if (node.type === "link") return "linkNode";
   if (node.type === "generation") return "generationNode";
   if (node.type === "video") return "videoNode";
   if (node.type === "video-generation") return "videoGenerationNode";
@@ -332,6 +339,8 @@ function projectedWorkflowNodeType(node: CanvasWorkflowNode): "codeCanvasNode" |
 
 function projectedWorkflowNodeSize(type: ReturnType<typeof projectedWorkflowNodeType>): { width: number; height: number } {
   if (type === "codeCanvasNode") return { width: 680, height: 500 };
+  if (type === "linkNode") return { width: 360, height: 216 };
+  if (type === "noteNode") return { width: 320, height: 220 };
   if (type === "textNode") return { width: TEXT_NODE_WIDTH, height: TEXT_NODE_HEIGHT };
   if (type === "generationNode") return { width: GENERATION_NODE_WIDTH, height: GENERATION_NODE_HEIGHT };
   if (type === "videoNode") return { width: VIDEO_NODE_WIDTH, height: VIDEO_NODE_HEIGHT };
@@ -349,6 +358,7 @@ function projectedWorkflowNodeData(
   bindings: CanvasNodeProjectionBindings
 ): TextNodeData | GenerationNodeBaseData | VideoNodeData | VideoGenerationNodeData | ComicDramaEntryNodeData | VideoSequenceEntryNodeData | Record<string, unknown> {
   if (node.type === "canvas") return bindings.canvasData?.(node) ?? { ...node };
+  if (node.type === "link") return bindings.linkData?.(node) ?? { ...node };
   if (node.type === "text") return bindings.textData(node, context);
   if (node.type === "video-sequence-entry") return bindings.videoSequenceEntryData?.(node, context) ?? { node };
   if (node.type === "comic-drama-entry") return bindings.comicDramaEntryData?.(node, context) ?? { node };

@@ -2,6 +2,10 @@
 
 Use this checklist for multi-image batches, UI screens, exact-size requests, edited versions, and any task where clipping matters. Keep the same runtime/workspace options for every task, board and export call. Standalone validation does not require an Electron App or a visible canvas.
 
+## Match the checks to the request
+
+For an ordinary single image, inspect the exported file's real format/dimensions and its content when an image viewer is available; do not run board-wide layout checks or open the App just for that. For a local format/size change, use [local delivery](workflows.md#格式与精确尺寸), then validate the delivered file rather than generating again. Compare node/version metadata when the result is attached to an existing board image, and run batch/layout checks when consistent sizes or board presentation are part of the requested delivery. Run required checks once; repeat only after a relevant change or failed check.
+
 ## Output Contract
 
 Record these values before generation:
@@ -47,7 +51,7 @@ Do not infer these properties from prompt wording.
 
 ## Board Check
 
-1. Call `get_board_layout` and require no overlapping node pairs.
+1. When board layout is part of the delivery, call `get_board_layout` and check for unintended overlapping node pairs. Preserve deliberate overlap and the user's arrangement; do not rearrange unrelated nodes just to make this check pass.
 2. Compare every node's `width`, `height`, `displayWidth`, active version, and version dimensions with the physical file dimensions. Do not accept stale frame metadata.
 3. **App mode:** Open or fit the board when presentation is part of the task and a visual control tool is available. Inspect it at a useful zoom; verify that the preview uses the complete image, especially for outputs with different aspect ratios.
 4. **Standalone mode:** Inspect exported files at original resolution and validate board/layout/version metadata. Do not call window operations or start an App for this check. State that the desktop preview was not checked; this does not invalidate a file-only delivery when its required checks passed.

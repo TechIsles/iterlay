@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsRow } from "../src/components/workbench/settings/SettingsPrimitives";
 import { ChoiceGrid } from "../src/components/workbench/settings/provider-settings-components";
+import { I18nProvider } from "../src/i18n";
+import { SettingsNavigation } from "../src/components/workbench/settings/SettingsNavigation";
 import { Switch } from "../src/components/ui/switch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -37,14 +39,38 @@ describe("shared settings controls", () => {
     }
     const host = await mount(createElement(Fixture));
     const radios = host.querySelectorAll<HTMLButtonElement>('[role="radio"]');
-    radios[1].focus();
-    await act(async () => radios[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    await act(async () => radios[1].focus());
+    async function arrowRight(button: HTMLButtonElement) {
+      await act(async () => {
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+      });
+    }
+    await arrowRight(radios[1]);
     expect(radios[2].getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(radios[2]);
     expect(radios[1].tabIndex).toBe(-1);
-    await act(async () => radios[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    await arrowRight(radios[2]);
     expect(radios[0].getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(radios[0]);
+  });
+
+  it("shows every settings destination and reports only the active page", async () => {
+    const onBoardPage = vi.fn();
+    const onSection = vi.fn();
+    const onSystemPage = vi.fn();
+    const host = await mount(createElement(I18nProvider, null, createElement(SettingsNavigation, {
+      section: "provider", boardPage: "画板工具", systemPage: "appearance", panelId: "settings-panel", onBoardPage, onSection, onSystemPage
+    })));
+    const buttons = Array.from(host.querySelectorAll("button"));
+    expect(buttons).toHaveLength(12);
+    expect(buttons.filter((button) => button.getAttribute("aria-current") === "page")).toEqual([buttons[5]]);
+    expect(buttons.every((button) => button.getAttribute("aria-controls") === "settings-panel")).toBe(true);
+    for (const button of buttons) await act(async () => button.click());
+    expect(onBoardPage.mock.calls.flat()).toEqual(["生成与输入", "画板工具", "图片操作", "画布显示与性能", "版本管理"]);
+    expect(onSection.mock.calls.flat()).toEqual(["provider", "ai", "pi-agent", "agent"]);
+    expect(onSystemPage.mock.calls.flat()).toEqual(["appearance", "storage", "notifications"]);
   });
 
   it("keeps disabled options inactive when their parent setting is unavailable", async () => {

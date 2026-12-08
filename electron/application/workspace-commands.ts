@@ -18,6 +18,7 @@ import type {
 import { isBoardImageNode } from "../../shared/types.js";
 import { writeJsonAtomic } from "../storage/atomic-json.js";
 import { pendingVideoJobId } from "../../shared/video-generation-placeholder.js";
+import { agentBoardLink, generationOutcome, type AgentCreativeSession } from "../../shared/agent-workflow.js";
 import type { WorkspaceApi } from "./workbench-api.js";
 
 export interface WorkbenchEvent { type: string; [key: string]: unknown }
@@ -25,8 +26,10 @@ export interface GenerationRecord {
   requestHash?: string; generationId: string; status: "running" | "succeeded" | "failed" | "cancelled" | "unknown"; boardId?: string;
   prompt?: string; createdAt: string; completedAt?: string; error?: string;
   job?: GenerationJob; images?: GenerateResponse["images"]; warnings?: string[];
+  sessionId?: string; nodeIds?: string[]; model?: string; providerId?: string;
 }
 interface CommandDependencies {
+  appLinks?: boolean;
   api: WorkspaceApi;
   emit: (event: WorkbenchEvent) => void;
   flush: () => Promise<void>;
@@ -68,7 +71,10 @@ export class WorkspaceCommands {
   constructor(private readonly dependencies: CommandDependencies) {}
   async call(method: string, a: Record<string, unknown>): Promise<unknown> {
     const { api } = this.dependencies;
-    const emit = (event: WorkbenchEvent) => this.dependencies.emit({ ...event, ...(a.preserveView === true ? { preserveView: true } : {}) });
+    const emit = (event: WorkbenchEvent) => this.dependencies.emit({ ...event,
+      ...(["board-updated", "board-created"].includes(event.type)
+        ? { preserveView: a.preserveView !== false }
+        : a.preserveView === true ? { preserveView: true } : {}) });
     const boardId = string(a.boardId);
     const nodeId = string(a.nodeId);
     const mutate = async (action: () => Promise<unknown>, detail: Record<string, unknown> = {}) => {
@@ -80,7 +86,24 @@ export class WorkspaceCommands {
     switch (method) {
       case "status": {
         const settings = await api.getSettings();
-        return { protocolVersion: 1, imageDeliveryVersion: 1, activeProviderId: settings.activeProviderId, boardCount: (await api.listBoards()).length };
+        return { protocolVersion: 1, imageDeliveryVersion: 1, exportOnlyDeliveryVersion: 1, agentWorkflowVersion: 1, activeProviderId: settings.activeProviderId, boardCount: (await api.listBoards()).length };
+      }
+      case "get_agent_context": {
+        await this.dependencies.flush();
+        return api.getAgentContext({ ...(boardId ? { boardId } : {}), ...(a.nodeIds ? { nodeIds: strings(a.nodeIds, 100) } : {}) });
+      }
+      case "create_agent_session": {
+        await this.dependencies.flush();
+        return api.createAgentSession({ boardId, nodeIds: strings(a.nodeIds, 100), instruction: string(a.instruction), title: string(a.title) });
+      }
+      case "list_agent_sessions": return api.listAgentSessions(boardId || undefined);
+      case "get_agent_session": return api.getAgentSession(string(a.sessionId));
+      case "record_agent_export": {
+        const session = await api.getAgentSession(string(a.sessionId));
+        const task = session.tasks.find(task => task.id === string(a.taskId));
+        if (!task) throw new Error("导出任务不属于这次创作。");
+        await api.recordAgentSessionTask({ sessionId: session.id, task: { ...task, exportedPaths: strings(a.exportedPaths, 100) } });
+        return { recorded: true, sessionId: session.id };
       }
       case "configure_provider": return api.configureProvider(a);
       case "get_provider": {
@@ -121,7 +144,8 @@ export class WorkspaceCommands {
         const jobId = string(a.jobId);
         const previous = (await api.listHistory()).find((job) => job.id === jobId);
         const result = await api.retryImageDelivery({ jobId, delivery: a.delivery as import("../../shared/types.js").ImageDeliveryOptions | undefined });
-        if (result.job.delivery?.status === "succeeded" && result.job.boardId) {
+        let appliedToBoard = false;
+        if (a.applyToBoard === true && result.job.delivery?.status === "succeeded" && result.job.boardId) {
           const updated: string[] = [];
           try {
             const board = await api.getBoard(result.job.boardId);
@@ -134,9 +158,14 @@ export class WorkspaceCommands {
               updated.push(node.id);
             }
           } catch (error) { result.warnings = [...(result.warnings ?? []), `交付文件已保存，画板同步未完成：${error instanceof Error ? error.message : String(error)}`]; }
+          appliedToBoard = updated.length > 0;
+          if (!appliedToBoard) result.warnings = [...(result.warnings ?? []), "交付文件已保存，未找到可应用的画板节点。"];
           emit({ type: "board-updated", boardId: result.job.boardId, nodeIds: updated, preserveView: true });
         }
-        return result;
+        const originalTask = result.job.input?.clientTaskId ? await this.generationStatus(result.job.input.clientTaskId) as GenerationRecord | null : null;
+        return { ...result, generationId: originalTask?.generationId, sessionId: originalTask?.sessionId,
+          links: this.resultLinks(result.job.boardId), appliedToBoard,
+          outcome: generationOutcome({ status: "succeeded", job: result.job }) };
       }
       case "cancel_generation": return api.cancelImageGeneration(string(a.generationId));
       case "list_modification_requests": return api.listModificationRequests(boardId || undefined);
@@ -163,7 +192,7 @@ export class WorkspaceCommands {
         emit({ type: "templates-updated" }); return result;
       }
       case "list_boards": return api.listBoards();
-      case "resolve_generation_board": return { boardId: await this.resolveGenerationBoard(boardId, a.preserveView === true) };
+      case "resolve_generation_board": return { boardId: await this.resolveGenerationBoard(boardId, a.preserveView !== false) };
       case "get_active_board": {
         const state = await api.getBoardsState();
         return state.lastOpenedBoardId ? api.getBoard(state.lastOpenedBoardId) : null;
@@ -271,8 +300,10 @@ export class WorkspaceCommands {
       case "generate_image": case "edit_image": return this.startGeneration(a, method === "edit_image");
       case "get_generation_status": return this.generationStatus(string(a.generationId));
       case "generate_video": {
-        const targetBoardId = await this.resolveGenerationBoard(boardId, a.preserveView === true);
+        const targetBoardId = await this.resolveGenerationBoard(boardId, a.preserveView !== false);
+        const session = await this.resolveAgentSession(a, targetBoardId, string(a.prompt), strings(a.referenceNodeIds, 4));
         const input: VideoGenerationInput = {
+          agentSessionId: session?.id,
           mode: choice(a.mode, ["generate", "remix", "extend"] as const, "generate"),
           prompt: string(a.prompt), model: string(a.model), aspectRatio: string(a.aspectRatio, "16:9"),
           resolution: string(a.resolution, "720p"), durationSeconds: number(a.durationSeconds, 5),
@@ -282,6 +313,9 @@ export class WorkspaceCommands {
           generationNodeId: string(a.generationNodeId) || undefined, targetVideoNodeId: string(a.targetVideoNodeId) || undefined,
           generateAudio: a.generateAudio === true, watermark: a.watermark === true, providerId: string(a.providerId) || undefined, boardId: targetBoardId
         };
+        if (a.sessionId && session?.sources.length && a.textOnly !== true && input.referenceImagePaths.length === 0 && !input.firstFramePath && !input.lastFramePath) {
+          input.referenceImagePaths = session.sources.map(source => source.sourcePath);
+        }
         await this.dependencies.flush();
         const referenceBoard = await api.getBoard(targetBoardId);
         const boardImages = referenceBoard?.nodes.filter(isBoardImageNode).filter((node) => node.imagePath) ?? [];
@@ -374,12 +408,16 @@ export class WorkspaceCommands {
           throw error;
         }
         this.videoStatuses.set(job.id, job.status);
+        if (session) await api.recordAgentSessionTask({ sessionId: session.id, task: { id: job.id, kind: "video", boardId: targetBoardId,
+          status: job.status, createdAt: job.createdAt, jobId: job.id, providerId: job.providerId ?? input.providerId, model: job.model || input.model,
+          nodeIds: [], paths: job.outputVideoPath ? [job.outputVideoPath] : [] } });
         emit({ type: "board-updated", boardId: targetBoardId,
           nodeIds: [input.mode === "remix" && input.targetVideoNodeId ? input.targetVideoNodeId : `video-output-${job.id}`] });
         if (!["completed", "failed", "cancelled"].includes(job.status)) {
           this.watchVideoJob(job.id, a.preserveView === true);
         }
-        return { videoGenerationId: job.id, status: job.status, boardId: targetBoardId, job };
+        return { videoGenerationId: job.id, status: job.status, boardId: targetBoardId, sessionId: session?.id, job,
+          links: this.resultLinks(targetBoardId), outcome: generationOutcome({ status: job.status, job }) };
       }
       case "get_video_generation_status": {
         const job = await api.getVideoJob(string(a.videoGenerationId));
@@ -402,7 +440,13 @@ export class WorkspaceCommands {
             ...(outputNodeId ? { nodeIds: [outputNodeId] } : {}) });
         }
         this.videoStatuses.set(job.id, job.status);
-        return { videoGenerationId: job.id, status: job.status, boardId: job.input.boardId, job,
+        const sessionId = job.input.agentSessionId;
+        if (sessionId && job.input.boardId) await api.recordAgentSessionTask({ sessionId, task: { id: job.id, kind: "video", boardId: job.input.boardId,
+          status: job.status, createdAt: job.createdAt, jobId: job.id, providerId: job.providerId ?? job.input.providerId, model: job.model || job.input.model,
+          nodeIds: outputNodeId ? [outputNodeId] : [], paths: job.outputVideoPath ? [job.outputVideoPath] : [], error: job.error } });
+        return { videoGenerationId: job.id, status: job.status, boardId: job.input.boardId, sessionId, job,
+          links: this.resultLinks(job.input.boardId, outputNodeId ? [outputNodeId] : []),
+          outcome: generationOutcome({ status: job.status, job }),
           video: job.outputVideoPath ? { path: job.outputVideoPath, posterPath: job.outputPosterPath, mimeType: job.mimeType, width: job.width, height: job.height, durationMs: job.durationMs } : undefined };
       }
       case "stop_video_polling": return { ...await api.stopVideoPolling(string(a.videoGenerationId)), videoGenerationId: a.videoGenerationId, remoteCancelled: false, message: "仅停止本机轮询，远端任务不会被取消。" };
@@ -427,7 +471,7 @@ export class WorkspaceCommands {
   }
 
   /** Resolve once in the App so CLI and raw workspace calls share the same destination. */
-  private async resolveGenerationBoard(explicitBoardId: string, preserveView = false): Promise<string> {
+  private async resolveGenerationBoard(explicitBoardId: string, preserveView = true): Promise<string> {
     const { api, emit } = this.dependencies;
     const configured = explicitBoardId || (await api.getSettings()).cliDefaultBoardId;
     if (configured) {
@@ -471,10 +515,13 @@ export class WorkspaceCommands {
 
   private async performGeneration(a: Record<string, unknown>, edit: boolean, requestId: string, requestHash: string): Promise<GenerationRecord> {
     const { api } = this.dependencies;
-    const emit = (event: WorkbenchEvent) => this.dependencies.emit({ ...event, ...(a.preserveView === true ? { preserveView: true } : {}) });
+    const emit = (event: WorkbenchEvent) => this.dependencies.emit({ ...event,
+      ...(["board-updated", "board-created"].includes(event.type)
+        ? { preserveView: a.preserveView !== false }
+        : a.preserveView === true ? { preserveView: true } : {}) });
     const template = a.templateId === undefined ? undefined : await api.getTemplate(string(a.templateId));
     if (template && template.mode !== (edit ? "edit" : "generate")) throw new Error("模板创作模式与当前命令不匹配。");
-    const boardId = await this.resolveGenerationBoard(string(a.boardId), a.preserveView === true);
+    const boardId = await this.resolveGenerationBoard(string(a.boardId), a.preserveView !== false);
     const sourcePath = string(a.sourcePath);
     const prepared = a.modificationRequestId ? await api.prepareModificationRequest(string(a.modificationRequestId),string(a.claimToken)) : undefined;
     if (prepared && (!edit || prepared.boardId!==boardId || prepared.sourcePath!==sourcePath)) throw new Error("修改请求的画板或固定源版本与执行参数不一致。");
@@ -488,7 +535,7 @@ export class WorkspaceCommands {
     if (!provider || provider.type === "official") throw new Error("请配置自有图片 Provider。");
     const board = await api.getBoard(boardId);
     if (!board) throw new Error("画板不存在或已移入回收站。");
-    const target = edit ? board.nodes.filter(isBoardImageNode).find((n) => n.imagePath === sourcePath || n.versions?.some((v) => v.imagePath === sourcePath)) : undefined;
+    const target = edit ? board.nodes.filter(isBoardImageNode).find((n) => (!a.nodeId || n.id === string(a.nodeId)) && (n.imagePath === sourcePath || n.original?.imagePath === sourcePath || n.versions?.some((v) => v.imagePath === sourcePath || v.original?.imagePath === sourcePath))) : undefined;
     if (edit && !target) throw new Error("编辑目标不在指定画板中。");
     await this.dependencies.flush();
     this.prune();
@@ -499,7 +546,7 @@ export class WorkspaceCommands {
       clientTaskId: requestId,
       sceneId: template?.id, useCase: template?.useCase,
       editSource: edit && target ? { nodeId: target.id, boardId, imagePath: sourcePath,
-        jobId: target.versions?.find((version) => version.imagePath === sourcePath)?.jobId ?? target.jobId } : undefined,
+        jobId: target.versions?.find((version) => version.imagePath === sourcePath || version.original?.imagePath === sourcePath)?.jobId ?? target.jobId } : undefined,
       modificationRequestId: prepared?.id, idempotencyKey: prepared?.executionKey,
       workflowMode: edit ? "edit" : "generate", creationMode: "general", promptSpec: { primaryRequest: prompt },
       prompt, model: string(a.model, provider.model), size: string(a.size, "auto"),
@@ -511,7 +558,10 @@ export class WorkspaceCommands {
       frameDurationMs: a.frameDurationMs === undefined ? undefined : number(a.frameDurationMs),
       boardId, providerId: provider.id, referenceImages: []
     };
-    const record: GenerationRecord = { requestHash, generationId: requestId, status: "running", boardId, prompt, createdAt: new Date().toISOString() };
+    const session = await this.resolveAgentSession(a, boardId, prompt, target ? [target.id] : [], target ? [{ nodeId: target.id,
+      sourcePath, sourceVersionId: input.editSource?.jobId ?? target.jobId }] : undefined);
+    const record: GenerationRecord = { requestHash, generationId: requestId, status: "running", boardId, prompt, createdAt: new Date().toISOString(),
+      sessionId: session?.id, nodeIds: target ? [target.id] : [], model: input.model, providerId: provider.id };
     await this.remember(record);
     emit({ type: "generation-started", operationId: record.generationId, boardId, prompt, count: input.n, size: input.size, mode: input.workflowMode, sourcePath: edit ? sourcePath : undefined });
     let submittedToBackend = false;
@@ -525,10 +575,12 @@ export class WorkspaceCommands {
       submittedToBackend = true;
       const result = await api.generateImage({ ...input, referenceImages });
       await this.dependencies.flush();
+      const resultNodeIds = target ? [target.id] : result.images.map(() => crypto.randomUUID());
       if (edit && target && !prepared) await api.appendBoardNodeVersions(boardId, target.id, result.images.flatMap((image, index) => deliveryBoardVersions(result.job, index) ?? [{ imagePath: image.path, jobId: result.job.id, width: result.job.outputMetadata?.[index]?.width ?? ("width" in target ? target.width : undefined), height: result.job.outputMetadata?.[index]?.height ?? ("height" in target ? target.height : undefined) }]));
-      else if (!prepared) await api.appendBoardNodes(boardId, result.images.map((image, index) => { const versions = deliveryBoardVersions(result.job, index); return { id: crypto.randomUUID(), imagePath: image.path, jobId: result.job.id, source: "generated", ...(versions ? { versions, activeVersion: versions.length - 1 } : {}) }; }));
+      else if (!prepared) await api.appendBoardNodes(boardId, result.images.map((image, index) => { const versions = deliveryBoardVersions(result.job, index); return { id: resultNodeIds[index], imagePath: image.path, jobId: result.job.id, source: "generated", ...(versions ? { original: versions.at(-1)?.original, versions, activeVersion: versions.length - 1 } : {}) }; }));
       await this.remember({ ...record, status: "succeeded", completedAt: new Date().toISOString(), job: result.job,
-        images: result.images.map((image) => ({ ...image, dataUrl: "" })), warnings: result.warnings });
+        model: result.job.input?.model ?? record.model, providerId: result.job.providerId ?? record.providerId,
+        nodeIds: resultNodeIds, images: result.images.map((image) => ({ ...image, dataUrl: "" })), warnings: result.warnings });
       emit({ type: "board-updated", boardId, operationId: record.generationId });
       emit({ type: "generation-finished", boardId, operationId: record.generationId, count: result.images.length, mode: input.workflowMode, sourcePath: edit ? sourcePath : undefined });
     })().catch(async (error) => {
@@ -579,7 +631,19 @@ export class WorkspaceCommands {
       remaining -= data.length;
       previewImageDataUrls.push(data);
     }
-    return { ...task, previewImageDataUrls };
+    return { ...task, previewImageDataUrls, links: this.resultLinks(task.boardId, task.nodeIds), outcome: generationOutcome(task) };
+  }
+  private resultLinks(boardId?: string, nodeIds: string[] = []) {
+    return boardId && this.dependencies.appLinks !== false ? { board: agentBoardLink(boardId), nodes: nodeIds.map(nodeId => ({ nodeId, url: agentBoardLink(boardId, nodeId) })) } : undefined;
+  }
+  private async resolveAgentSession(a: Record<string, unknown>, boardId: string, prompt: string, nodeIds: string[], sources?: import("../../shared/agent-workflow.js").AgentImageSource[]): Promise<AgentCreativeSession | undefined> {
+    const { api } = this.dependencies;
+    if (a.sessionId) {
+      const session = await api.getAgentSession(string(a.sessionId));
+      if (!session || session.boardId !== boardId) throw new Error("创作记录属于另一画板，请保持原画板或创建新记录。");
+      return session;
+    }
+    return api.createAgentSession({ boardId, nodeIds, sources, instruction: prompt, title: prompt.slice(0, 60) });
   }
   private async remember(record: GenerationRecord): Promise<void> {
     if (this.dependencies.taskDirectory) {
@@ -587,6 +651,18 @@ export class WorkspaceCommands {
       await writeJsonAtomic(path.join(this.dependencies.taskDirectory, record.generationId + ".json"), record);
     }
     this.tasks.set(record.generationId, record);
+    if (record.sessionId && record.boardId) {
+      try { await this.dependencies.api.recordAgentSessionTask({ sessionId: record.sessionId, task: {
+        id: record.generationId, kind: "image", boardId: record.boardId, status: record.status, createdAt: record.createdAt,
+        jobId: record.job?.id, providerId: record.providerId, model: record.model, nodeIds: record.nodeIds ?? [],
+        paths: record.images?.map(image => image.path) ?? [], originalPaths: record.job?.originalImagePaths,
+        deliveryStatus: record.job?.delivery?.status, error: record.error
+      } }); }
+      catch {
+        record.warnings = [...(record.warnings ?? []), "创作记录暂未同步；请保留任务编号并查询原任务。"];
+        if (this.dependencies.taskDirectory) await writeJsonAtomic(path.join(this.dependencies.taskDirectory, record.generationId + ".json"), record);
+      }
+    }
   }
   private prune(): void {
     for (const [id, task] of this.tasks) {

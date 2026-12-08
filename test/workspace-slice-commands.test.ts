@@ -19,7 +19,7 @@ describe("workspace image slicing", () => {
     expect(last.x + last.width).toBe(1254); expect(last.y + last.height).toBe(1255);
     expect(f.mocks.appendBoardNodes).toHaveBeenCalledWith("board", expect.arrayContaining([expect.objectContaining({ source: "slice", derivation: { sourceNodeId: "image", sourceImagePath: "/managed/source.png", crop: request.crops[0] } })]));
     expect(f.mocks.generateImage).not.toHaveBeenCalled();
-    expect(f.emit).toHaveBeenCalledWith({ type: "board-updated", boardId: "board" });
+    expect(f.emit).toHaveBeenCalledWith({ type: "board-updated", boardId: "board", preserveView: true });
   });
   it("accepts explicit regions and rejects invalid regions before writing assets", async () => {
     const f = fixture();

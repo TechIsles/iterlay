@@ -154,5 +154,6 @@ export function useBoardPersistence(options: BoardPersistenceOptions) {
       observed.current.delete(oldest);
     }
   }, []);
-  return { boardSaveCoordinator: coordinator, persistBoard, scheduleBoardSave, flushBoardSave, observeBoard };
+  const getObservedBoard = useCallback((id: string) => observed.current.get(id), []);
+  return { boardSaveCoordinator: coordinator, persistBoard, scheduleBoardSave, flushBoardSave, observeBoard, getObservedBoard };
 }

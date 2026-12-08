@@ -27,6 +27,8 @@ export interface CanvasSelectionSnapshot {
 
 export interface CanvasRestoreSnapshot extends CanvasSelectionSnapshot {
   nonce: number;
+  /** 外部同步只更新内容与布局，保留当前节点/连线选择。 */
+  preserveSelection?: boolean;
 }
 
 interface PersistedConnectionData extends Record<string, unknown> {

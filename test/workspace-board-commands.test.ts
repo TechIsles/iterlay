@@ -7,7 +7,7 @@ describe("typed workspace board commands", () => {
     await f.commands.call("move_image", { boardId: "board", nodeId: "image", x: 10, y: 20 });
     expect(f.flush).toHaveBeenCalledOnce();
     expect(f.mocks.moveBoardImage).toHaveBeenCalledWith("board", "image", 10, 20);
-    expect(f.emit).toHaveBeenCalledWith({ type: "board-updated", boardId: "board", movedNodeId: "image", x: 10, y: 20 });
+    expect(f.emit).toHaveBeenCalledWith({ type: "board-updated", boardId: "board", movedNodeId: "image", x: 10, y: 20, preserveView: true });
   });
   it("marks passive creation events so the active chat is not navigated away", async () => {
     const f = workspaceFixture();

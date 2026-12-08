@@ -112,7 +112,7 @@ describe("Coding Agent setup", () => {
     await act(async () => createTask!.click());
     await f.click("Copy generation task");
     expect(writeText.mock.calls[0][0]).toMatch(/^\/using-iterlay/u);
-    expect(writeText.mock.calls[0][0]).toContain("Wait for my confirmation");
+    expect(writeText.mock.calls[0][0]).toContain("Do not ask again whether to start");
     expect(writeText.mock.calls[0][0]).toContain("hero.png");
     expect(mock.installAgentSkill).not.toHaveBeenCalled();
     expect(mock.installCli).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import { ModificationRequestStore } from "../storage/modification-request-store.
 import { assertModificationInput, type CreateModificationRequest, type FinishModificationRequest, type ModificationRequest, type PreparedModificationRequest, type PublicModificationRequest } from "../../shared/modification-requests.js";
 import { isBoardImageNode } from "../../shared/types.js";
 import type { HistoryStore } from "../storage/history-store.js";
+import { resolveImageVersion } from "../../shared/image-delivery.js";
 
 export class ModificationRequests {
   constructor(private readonly store: ModificationRequestStore, private readonly boards: BoardStore, private readonly assets: AssetStore, private readonly history: HistoryStore) {}
@@ -16,9 +17,8 @@ export class ModificationRequests {
     const board = await this.boards.getBoard(request.boardId);
     const node = board?.nodes.find(item => item.id === request.nodeId && isBoardImageNode(item));
     if (!node || !isBoardImageNode(node)) throw new Error("源图片已离开原画板，请先恢复图片，不能改用另一张图。");
-    const versions = node.versions?.length ? node.versions : [{imagePath:node.imagePath,jobId:node.jobId}];
-    if (versions.filter(v => v.imagePath === request.sourcePath && v.jobId === request.sourceVersionId).length !== 1
-      || !await this.assets.isReadable(request.sourcePath)) throw new Error("请求固定的源版本已不可用，请重新确认目标。");
+    resolveImageVersion(node, { imagePath: request.sourcePath, jobId: request.sourceVersionId });
+    if (!await this.assets.isReadable(request.sourcePath)) throw new Error("请求固定的源版本已不可用，请重新确认目标。");
   }
   async create(input: CreateModificationRequest): Promise<PublicModificationRequest> {
     assertModificationInput(input); await this.verifySource(input);

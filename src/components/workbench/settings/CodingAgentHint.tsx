@@ -36,11 +36,12 @@ export function CodingAgentHint({ paused, providerReady, onOpen }: { paused: boo
   return (
     <Popover open onOpenChange={(open) => { if (!open) dismiss(); }}>
       <PopoverAnchor asChild>
-        <span className="pointer-events-none fixed right-5 top-28 size-px" aria-hidden="true" />
+        <span className="pointer-events-none fixed right-4 top-16 size-px" aria-hidden="true" />
       </PopoverAnchor>
       <PopoverContent
         align="end"
         side="bottom"
+        sideOffset={0}
         collisionPadding={16}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}

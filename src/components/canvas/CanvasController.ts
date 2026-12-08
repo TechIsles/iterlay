@@ -10,7 +10,7 @@ import {
   type OnNodesChange,
   type Viewport
 } from "@xyflow/react";
-import type { BoardConnection, BoardViewport } from "@shared/types";
+import { CANVAS_EDITOR_FLUSH_EVENT, type BoardConnection, type BoardViewport } from "@shared/types";
 import { boardConnectionFromEdge, canvasSelectionSnapshot, type CanvasNodeLayout, type CanvasSelectionSnapshot } from "./canvas-history";
 import { edgeFromConnection } from "./ConnectionController";
 import { nodeRenderedHeight, nodeRenderedWidth } from "./canvas-node-layout";
@@ -110,6 +110,10 @@ export function useCanvasController({
       edgesRef.current.map(boardConnectionFromEdge)
     );
   }, [edgesRef, nodesRef]);
+  useEffect(() => {
+    window.addEventListener(CANVAS_EDITOR_FLUSH_EVENT, reportCanvasState);
+    return () => window.removeEventListener(CANVAS_EDITOR_FLUSH_EVENT, reportCanvasState);
+  }, [reportCanvasState]);
   const reportSchedulerRef = useRef<CanvasReportScheduler | null>(null);
   if (!reportSchedulerRef.current) {
     reportSchedulerRef.current = createCanvasReportScheduler(reportCanvasState);

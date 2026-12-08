@@ -14,6 +14,11 @@ let generated = 0;
 let lastGenerationArgs: Record<string, unknown>;
 let resolvedBoards = 0;
 let deliveryVersion = 0;
+let workflowVersion = 0;
+let exportOnlyVersion = 0;
+let failDelivery = false;
+let lastDeliveryArgs: Record<string, unknown>;
+const recordedExports: Record<string, unknown>[] = [];
 let lastSliceArgs: Record<string, unknown>;
 const configurations: Record<string, unknown>[] = [];
 const server = createServer(async (request, response) => {
@@ -22,7 +27,10 @@ const server = createServer(async (request, response) => {
   const { method, args } = JSON.parse(content);
   let result: unknown;
   switch (method) {
-    case 'status': result = { protocolVersion: 1, imageDeliveryVersion: deliveryVersion }; break;
+    case 'status': result = { protocolVersion: 1, imageDeliveryVersion: deliveryVersion, agentWorkflowVersion: workflowVersion, exportOnlyDeliveryVersion: exportOnlyVersion }; break;
+    case 'get_agent_session': result = { id: args.sessionId, boardId: 'session-board', tasks: [{ kind: 'image', providerId: 'old-connection', model: 'old-model' }] }; break;
+    case 'record_agent_export': recordedExports.push(args); result = { recorded: true }; break;
+    case 'retry_image_delivery': lastDeliveryArgs = args; result = { generationId: 'task', sessionId: 'creative-session', job: { id: 'job', delivery: { status: 'succeeded' } }, images: [{ path: '/managed/test.png' }] }; break;
     case 'resolve_generation_board': resolvedBoards++; result = { boardId: 'configured-default' }; break;
     case 'configure_provider': configurations.push(args); result = { providerId: args.providerId, kind: args.kind, authConfigured: Boolean(args.apiKey) }; break;
     case 'get_provider': result = { id: args.providerId, voice: 'nova' }; break;
@@ -31,7 +39,8 @@ const server = createServer(async (request, response) => {
     case 'generate_image': lastGenerationArgs = args; generated++; result = { generationId: 'task', status: 'running' }; break;
     case 'get_generation_status': result = args.generationId === 'unknown-task'
       ? { generationId: 'unknown-task', status: 'unknown', error: '远端结果与费用状态待确认' }
-      : { generationId: 'task', status: 'succeeded', images: [{ path: '/managed/test.png' }] }; break;
+      : { generationId: 'task', sessionId: workflowVersion ? 'creative-session' : undefined, status: 'succeeded',
+        job: { id: 'job', delivery: { status: failDelivery ? 'failed' : 'succeeded' } }, images: [{ path: '/managed/test.png' }] }; break;
     case 'read_asset': result = { dataUrl: 'data:image/png;base64,aW1hZ2U=' }; break;
     default: response.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'unsupported operation' })); return;
   }
@@ -143,5 +152,54 @@ describe('CLI subprocess workflow', () => {
       expect(lastGenerationArgs.delivery).toEqual({ format: 'jpeg', size: '1200x2000', quality: 88, fit: 'contain' });
       expect(generated).toBe(before + 1);
     } finally { deliveryVersion = 0; }
+  });
+  it('continues a saved creative session on its original board and model', async () => {
+    workflowVersion = 1;
+    try {
+      const before = resolvedBoards;
+      await exec(process.execPath, [...runtimeArgs, 'image', 'generate', '--session', 'creative-session', '--prompt', 'next', '--async', '--user-data-path', directory, '--json']);
+      expect(lastGenerationArgs).toMatchObject({ boardId: 'session-board', sessionId: 'creative-session', providerId: 'old-connection', model: 'old-model' });
+      expect(resolvedBoards).toBe(before);
+      const calls = generated;
+      await expect(exec(process.execPath, [...runtimeArgs, 'image', 'generate', '--session', 'creative-session', '--board', 'other', '--prompt', 'next', '--user-data-path', directory, '--json']))
+        .rejects.toMatchObject({ stdout: expect.stringContaining('指定画板与创作记录不一致') });
+      expect(generated).toBe(calls);
+    } finally { workflowVersion = 0; }
+  });
+  it('uses export-only local delivery by default and rejects incompatible backends before mutation', async () => {
+    deliveryVersion = 1; exportOnlyVersion = 1; workflowVersion = 1;
+    const before = generated;
+    try {
+      const destination = path.join(directory, 'delivery.jpg');
+      const run = await exec(process.execPath, [...runtimeArgs, 'image', 'deliver', '--job', 'job', '--delivery-format', 'jpeg', '--out', destination, '--user-data-path', directory, '--json']);
+      expect(lastDeliveryArgs.applyToBoard).toBe(false);
+      expect(JSON.parse(run.stdout)).toMatchObject({ ok: true, data: { exportedPaths: [destination], outcome: { status: 'succeeded' } } });
+      expect(recordedExports.at(-1)).toMatchObject({ sessionId: 'creative-session', taskId: 'task', exportedPaths: [destination] });
+      await exec(process.execPath, [...runtimeArgs, 'image', 'deliver', '--job', 'job', '--apply-to-board', '--user-data-path', directory, '--json']);
+      expect(lastDeliveryArgs.applyToBoard).toBe(true);
+      exportOnlyVersion = 0;
+      await expect(exec(process.execPath, [...runtimeArgs, 'image', 'deliver', '--job', 'job', '--user-data-path', directory, '--json']))
+        .rejects.toMatchObject({ stdout: expect.stringContaining('不支持独立交付文件') });
+      expect(lastDeliveryArgs.applyToBoard).toBe(true);
+      expect(generated).toBe(before);
+    } finally { deliveryVersion = 0; exportOnlyVersion = 0; workflowVersion = 0; }
+  });
+  it('returns a partial result with consistent error exit when delivery fails, preserving the original task', async () => {
+    failDelivery = true;
+    const before = generated;
+    try {
+      const failure = await exec(process.execPath, [...runtimeArgs, 'tasks', 'wait', 'task', '--user-data-path', directory, '--json']).catch(error => error);
+      expect(failure.code).toBe(1);
+      expect(JSON.parse(failure.stdout)).toMatchObject({ ok: false, error: { code: 'DELIVERY_FAILED' }, data: {
+        generationId: 'task', status: 'succeeded', images: [{ path: '/managed/test.png' }], outcome: { status: 'needs-delivery', generation: 'succeeded', nextAction: { callsModel: false } }
+      } });
+      expect(generated).toBe(before);
+    } finally { failDelivery = false; }
+  });
+  it('retains a successful task and actionable export outcome when a file already exists', async () => {
+    const before = generated;
+    const failure = await exec(process.execPath, [...runtimeArgs, 'tasks', 'wait', 'task', '--out', path.join(directory, 'output.png'), '--user-data-path', directory, '--json']).catch(error => error);
+    expect(JSON.parse(failure.stdout)).toMatchObject({ ok: false, error: { code: 'EXPORT_FAILED' }, data: { generationId: 'task', status: 'succeeded', outcome: { status: 'needs-export' } } });
+    expect(generated).toBe(before);
   });
 });

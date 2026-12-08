@@ -48,6 +48,8 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleHelp,
+  Circle,
+  FlaskConical,
   Image as ImageIcon,
   MessageSquare,
   Video,
@@ -641,6 +643,10 @@ export function AiModelsSettings({
         .toLowerCase()
         .includes(query.trim().toLowerCase())
   );
+  const serviceGroups = KINDS.map((kind) => ({
+    kind,
+    services: visibleServices.filter((service) => service.kind === kind)
+  })).filter((group) => group.services.length > 0);
   const image = draft?.kind === "image" ? (draft.provider as ProviderConfig) : null;
   const imageOutput = image ? imageOutputCapabilities(image) : null;
   const text = draft?.kind === "text" ? (draft.provider as TextProviderConfig) : null;
@@ -768,6 +774,15 @@ export function AiModelsSettings({
                       <h3 id="model-services-title">{uiText("我的服务")}</h3>
                       <span className="model-count">{allServices.length}</span>
                     </div>
+                    <div className="model-search">
+                      <Search />
+                      <Input
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder={uiText("搜索服务或模型")}
+                        aria-label={uiText("搜索服务或模型")}
+                      />
+                    </div>
                     <div className="model-filter-group" role="group" aria-label={uiText("按用途筛选服务")}>
                       {(["all", ...KINDS] as const).map((kind) => (
                         <button
@@ -788,94 +803,94 @@ export function AiModelsSettings({
                         </button>
                       ))}
                     </div>
-                    <div className="model-search">
-                      <Search />
-                      <Input
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder={uiText("搜索服务或模型")}
-                        aria-label={uiText("搜索服务或模型")}
-                      />
-                    </div>
                   </div>
                   <div className="model-service-list">
-                    <div className="model-service-columns" aria-hidden="true">
-                      <span>{uiText("服务")}</span>
-                      <span>{uiText("模型")}</span>
-                      <span>{uiText("连接状态")}</span>
-                      <span />
-                    </div>
-                    {visibleServices.map((service) => {
-                      const { provider, kind } = service;
-                      const state = connectionState(service, snapshot, keys, accounts);
-                      const activeId =
-                        kind === "image"
-                          ? snapshot.activeProviderId
-                          : kind === "text"
-                            ? snapshot.activeTextProviderId
-                            : snapshot.activeVideoProviderId;
-                      return (
-                        <div className="model-service-row" key={modelServiceKey(service)}>
-                          <button
-                            type="button"
-                            className="model-service-main"
-                            disabled={locked}
-                            onClick={() => openView("edit", service)}
-                            aria-label={uiText("编辑 {{ui:0}}", [provider.name])}
-                          >
-                            <span className="model-service-identity">
-                              <span className="model-service-name">
-                                <span className="model-service-title">
-                                  {provider.name || uiText("未命名服务")}
-                                </span>
-                                <span className="model-service-purpose-tag">{uiText(kind === "image" ? "图片" : kind === "text" ? "文本" : "视频")}</span>
-                                {provider.id === activeId ? (
-                                  <span className="model-default-tag">{uiText("默认")}</span>
-                                ) : null}
-                              </span>
-                            </span>
-                            <span className="model-service-model">
-                              <span title={provider.model}>{provider.model || uiText("平台默认模型")}</span>
-                                {kind !== "text" && getProviderModels(provider).length > 1 ? (
-                                  <small>+{getProviderModels(provider).length - 1}</small>
-                                ) : null}
-                            </span>
-
-                            <Status state={state} result={verified[modelServiceKey(service)]} />
-                          </button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                className="model-service-actions"
-                                disabled={locked}
-                                aria-label={uiText("管理 {{ui:0}}", [provider.name])}
-                              >
-                                <MoreHorizontal />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="model-service-menu">
-                              <DropdownMenuItem onSelect={() => openView("edit", service)}>
-                                <Pencil />
-                                {uiText(provider.type === "official" ? "查看配置" : "编辑服务")}
-                              </DropdownMenuItem>
-                              {provider.type !== "official" ? (
-                                <DropdownMenuItem
-                                  className="model-service-menu-delete"
-                                  onSelect={() => {
-                                    setError(null);
-                                    setDeleting(service);
-                                  }}
-                                >
-                                  <Trash2 />
-                                  {uiText("删除服务")}
-                                </DropdownMenuItem>
-                              ) : null}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                    {serviceGroups.map(({ kind, services }) => (
+                      <section
+                        className="model-service-group"
+                        key={kind}
+                        aria-labelledby={`model-services-${kind}-title`}
+                      >
+                        <div className="model-service-group-heading">
+                          <h4 id={`model-services-${kind}-title`}>{uiText(KIND_LABELS[kind])}</h4>
+                          <span className="model-count">{services.length}</span>
                         </div>
-                      );
-                    })}
+                        <ul className="model-service-group-items" role="list">
+                          {services.map((service) => {
+                            const { provider, kind } = service;
+                            const state = connectionState(service, snapshot, keys, accounts);
+                            const activeId =
+                              kind === "image"
+                                ? snapshot.activeProviderId
+                                : kind === "text"
+                                  ? snapshot.activeTextProviderId
+                                  : snapshot.activeVideoProviderId;
+                            return (
+                              <li className="model-service-row" key={modelServiceKey(service)}>
+                                <button
+                                  type="button"
+                                  className="model-service-main"
+                                  disabled={locked}
+                                  onClick={() => openView("edit", service)}
+                                  aria-label={uiText("编辑 {{ui:0}}", [provider.name])}
+                                  aria-describedby={`model-services-${kind}-title`}
+                                >
+                                  <span className="model-service-identity">
+                                    <span className="model-service-name">
+                                      <span className="model-service-title" title={provider.name}>
+                                        {provider.name || uiText("未命名服务")}
+                                      </span>
+                                      {provider.id === activeId ? (
+                                        <span className="model-default-tag">{uiText("默认")}</span>
+                                      ) : null}
+                                    </span>
+                                    <span className="model-service-model">
+                                      <span title={provider.model}>{provider.model || uiText("平台默认模型")}</span>
+                                      {kind !== "text" && getProviderModels(provider).length > 1 ? (
+                                        <small>+{getProviderModels(provider).length - 1}</small>
+                                      ) : null}
+                                    </span>
+                                  </span>
+
+                                  <Status state={state} result={verified[modelServiceKey(service)]} />
+                                </button>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <button
+                                      type="button"
+                                      className="model-service-actions"
+                                      disabled={locked}
+                                      aria-label={uiText("管理 {{ui:0}}", [provider.name])}
+                                      aria-describedby={`model-services-${kind}-title`}
+                                    >
+                                      <MoreHorizontal />
+                                    </button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="model-service-menu">
+                                    <DropdownMenuItem onSelect={() => openView("edit", service)}>
+                                      <Pencil />
+                                      {uiText(provider.type === "official" ? "查看配置" : "编辑服务")}
+                                    </DropdownMenuItem>
+                                    {provider.type !== "official" ? (
+                                      <DropdownMenuItem
+                                        className="model-service-menu-delete"
+                                        onSelect={() => {
+                                          setError(null);
+                                          setDeleting(service);
+                                        }}
+                                      >
+                                        <Trash2 />
+                                        {uiText("删除服务")}
+                                      </DropdownMenuItem>
+                                    ) : null}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ))}
                     {!visibleServices.length ? (
                       <div className="model-search-empty">
                         <Search />
@@ -1720,66 +1735,115 @@ function ConnectionVerification({
   const testFormat = availableFormats.includes(selectedFormat) ? selectedFormat : availableFormats[0];
   const checkLabels = { network: "联网", authentication: "鉴权", model: "模型目录", capability: "实际能力", generation: "主动生成" } as const;
   const statusLabels = { passed: "已确认", failed: "未通过", unknown: "未确认", "not-tested": "未测试" } as const;
+  const formatVerification = imageProvider ? imageOutputVerification(imageProvider, testFormat) : undefined;
+  const basicChecks = result?.checks
+    ? Object.entries(result.checks).filter(([name]) => name === "network" || name === "authentication" || name === "model")
+    : [];
+  const summary = testing
+    ? "正在检查服务连接，请稍候。"
+    : !result
+      ? !configured ? "填写连接信息并选择模型后，可检查连接。" : "检查服务连接，不生成图片。"
+      : result.ok && result.mode === "connection" && result.checks?.authentication.status === "passed"
+        ? "只读检查已完成，模型生成能力需单独验证。"
+        : result.message;
   return (
-    <div className={cn("model-connection-check", result?.ok === false && "model-connection-check--error")}>
-      <div className="model-connection-check-copy" role="status">
-        <span className={cn("model-verification-label", result?.ok && result.checks?.authentication.status !== "unknown" && "model-verification-label--success")}>
-          {testing ? (
-            <Loader2 className="animate-spin" />
-          ) : result ? (
-            result.ok ? (
-              <CheckCircle2 />
-            ) : (
-              <XCircle />
-            )
-          ) : null}
-          {uiText(
-            testing ? "正在检查…" : result ? diagnosticLabel(result) : "尚未检查连接"
-          )}
-        </span>
-        {result ? (
-          <p>
-            {uiText(result.message)}
-            {result.checkedAt ? (
-              <span className="model-check-time">
-                {uiText("检查于 {{ui:0}}", [
-                  new Date(result.checkedAt).toLocaleTimeString(undefined, {
-                    hour: "2-digit",
-                    minute: "2-digit"
-                  })
-                ])}
-              </span>
-            ) : null}
-          </p>
-        ) : <p>{uiText(!configured ? "填写连接信息并选择模型后，可检查连接。" : "默认只检查只读接口，不提交生成请求，不验证模型实际能力。")}</p>}
-        {result?.checks ? (
-          <dl className="model-diagnostic-checks">
-            {Object.entries(result.checks).map(([name, check]) => (
-              <div key={name} data-check-status={check.status}>
-                <dt>{uiText(checkLabels[name as keyof typeof checkLabels])} · {uiText(statusLabels[check.status])}</dt>
-                <dd>{uiText(check.message)}</dd>
-              </div>
+    <div className={cn("model-connection-check", result?.ok === false && "model-connection-check--error")} aria-busy={testing}>
+      <div className="model-check-overview">
+        <div className="model-check-header">
+          <div className="model-connection-check-copy" role="status" aria-atomic="true">
+            <span className={cn("model-verification-label", !testing && result?.ok && result.checks?.authentication.status !== "unknown" && "model-verification-label--success")}>
+              {testing ? <Loader2 className="animate-spin" /> : result ? (
+                result.ok ? <CheckCircle2 /> : <XCircle />
+              ) : <Plug />}
+              {uiText(testing ? "正在检查…" : result ? diagnosticLabel(result) : "尚未检查连接")}
+            </span>
+            <p>{uiText(summary)}</p>
+          </div>
+          <Button
+            className="model-check-button"
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={uiText("检查连接（不生成）")}
+            disabled={disabled || !configured}
+            onClick={onTest}
+          >
+            <RefreshCw className={testing ? "animate-spin" : undefined} />
+            {uiText(testing ? "检查中…" : "检查连接")}
+          </Button>
+        </div>
+        {basicChecks.length ? (
+          <ul className="model-check-indicators" aria-label={uiText("连接检查结果")}>
+            {basicChecks.map(([name, check]) => (
+              <li key={name} data-check-status={check.status}>
+                {check.status === "passed" ? <CheckCircle2 /> : check.status === "failed" ? <XCircle /> : <CircleHelp />}
+                <span>{uiText(checkLabels[name as keyof typeof checkLabels])} · {uiText(statusLabels[check.status])}</span>
+              </li>
             ))}
-          </dl>
+          </ul>
+        ) : null}
+        {result ? (
+          <div className="model-check-meta">
+            {result.checks ? (
+              <details className="model-check-details">
+                <summary>{uiText("诊断详情")}<ChevronDown /></summary>
+                <div className="model-check-details-content">
+                  <p>{uiText(result.message)}</p>
+                  <dl className="model-diagnostic-checks">
+                    {Object.entries(result.checks).map(([name, check]) => (
+                      <div key={name} data-check-status={check.status}>
+                        <dt>
+                          {check.status === "passed" ? <CheckCircle2 /> : check.status === "failed" ? <XCircle /> : <Circle />}
+                          <span>{uiText(checkLabels[name as keyof typeof checkLabels])} · {uiText(statusLabels[check.status])}</span>
+                        </dt>
+                        <dd>{uiText(check.message)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </details>
+            ) : null}
+            {result.checkedAt ? (
+              <time className="model-check-time" dateTime={new Date(result.checkedAt).toISOString()}>
+                {uiText("检查于 {{ui:0}}", [new Date(result.checkedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })])}
+              </time>
+            ) : null}
+          </div>
         ) : null}
         {result?.previewDataUrl ? <img className="model-test-preview" src={result.previewDataUrl} alt={uiText("本次生成的测试图片")} /> : null}
       </div>
-      <div className="model-check-actions">
-        <Button type="button" variant="outline" size="sm" disabled={disabled || !configured} onClick={onTest}>
-          {uiText(testing ? "检查中…" : "检查连接（不生成）")}
-        </Button>
-        {onGenerateTest && imageProvider ? <div className="flex flex-wrap items-center gap-2">
-          <Select value={testFormat} onValueChange={(value) => setSelectedFormat(value as ImageOutputFormat)}>
-            <SelectTrigger aria-label={uiText("验证输出格式")}><SelectValue /></SelectTrigger>
-            <SelectContent>{availableFormats.map((format) => <SelectItem key={format} value={format}>{uiText(IMAGE_OUTPUT_LABELS[format])}</SelectItem>)}</SelectContent>
-          </Select>
-          <span className="text-xs">{uiText(imageOutputVerification(imageProvider, testFormat)?.status === "passed" ? "当前格式已验证" : imageOutputVerification(imageProvider, testFormat)?.status === "failed" ? "当前格式验证失败" : "当前格式尚未验证")}</span>
-        </div> : null}
-        {onGenerateTest ? <Button type="button" variant="ghost" size="sm" disabled={disabled || !configured || unsavedKey} onClick={() => setConfirmGeneration(true)}>
-          {uiText("验证所选格式（可能收费）")}
-        </Button> : null}
-      </div>
-      {unsavedKey && onGenerateTest ? <p className="model-field-note">{uiText("请先保存 API Key，再验证输出格式。")}</p> : null}
+      {onGenerateTest && imageProvider ? (
+        <div className="model-format-verification">
+          <div className="model-format-heading">
+            <span className="model-format-title"><FlaskConical />{uiText("输出格式验证")}</span>
+            <span className="model-format-status" data-check-status={formatVerification?.status} role="status">
+              {formatVerification?.status === "passed" ? <CheckCircle2 /> : formatVerification?.status === "failed" ? <XCircle /> : null}
+              {uiText(formatVerification?.status === "passed" ? "当前格式已验证" : formatVerification?.status === "failed" ? "当前格式验证失败" : "当前格式尚未验证")}
+            </span>
+          </div>
+          <div className="model-format-controls">
+            <p>{uiText("生成 1 张测试图，可能产生费用。")}</p>
+            <div className="model-format-actions">
+              <Select value={testFormat} disabled={disabled} onValueChange={(value) => setSelectedFormat(value as ImageOutputFormat)}>
+                <SelectTrigger className="model-format-select" aria-label={uiText("验证输出格式")}><SelectValue /></SelectTrigger>
+                <SelectContent>{availableFormats.map((format) => <SelectItem key={format} value={format}>{uiText(IMAGE_OUTPUT_LABELS[format])}</SelectItem>)}</SelectContent>
+              </Select>
+              <Button
+                className="model-format-button"
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={uiText("验证所选格式（可能收费）")}
+                disabled={disabled || !configured || unsavedKey}
+                onClick={() => setConfirmGeneration(true)}
+              >
+                {uiText("验证格式")}
+              </Button>
+            </div>
+          </div>
+          {unsavedKey ? <p className="model-field-note">{uiText("请先保存 API Key，再验证输出格式。")}</p> : null}
+        </div>
+      ) : null}
       <Dialog open={confirmGeneration} onOpenChange={setConfirmGeneration}>
         <DialogContent>
           <DialogTitle>{uiText("生成 1 张测试图片？")}</DialogTitle>

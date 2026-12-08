@@ -19,6 +19,9 @@ vi.mock("framer-motion", async () => {
     renderForwardRef<HTMLElement, Record<string, unknown>>((props, ref) => {
       const rest = { ...props };
       const children = rest.children as ReactNode;
+      const animatedRect = Object.fromEntries(Object.entries(rest.animate as Record<string, unknown> ?? {})
+        .filter(([key]) => ["left", "top", "width", "height"].includes(key)));
+      rest.style = { ...(rest.style as object), ...animatedRect };
       delete rest.children;
       delete rest.initial;
       delete rest.animate;
@@ -196,6 +199,33 @@ describe("EditLightbox image dimensions", () => {
 });
 
 describe("EditLightbox tools", () => {
+  it("keeps the image and version strip outside the right sidebar without reserving its full height", async () => {
+    getJobPrompt.mockResolvedValue({ prompt: "", referenceImages: [] });
+    const dock = document.createElement("div");
+    dock.setAttribute("data-edit-dock", "");
+    dock.setAttribute("data-assistant-dock-side", "right");
+    document.body.append(dock);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1158);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(854);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this === dock ? new DOMRect(798, 48, 360, 806) : new DOMRect(0, 0, 1158, 854);
+    });
+    try {
+      await renderLightbox({ ...image, versions: [
+        { path: image.path, dataUrl: image.dataUrl, jobId: "job-1", width: 800, height: 600 },
+        { path: "/tmp/v2.png", dataUrl: image.dataUrl, jobId: "job-2", width: 800, height: 600 }
+      ] });
+      const tools = container.querySelector<HTMLElement>('[data-tour="edit-tools"]')!;
+      const frame = tools.parentElement!;
+      expect(tools.className).toContain("bottom-full");
+      expect(tools.className).toContain("left-1/2");
+      expect(Number.parseFloat(frame.style.left) + Number.parseFloat(frame.style.width)).toBeLessThanOrEqual(798);
+      expect(Number.parseFloat(frame.style.height)).toBeGreaterThan(400);
+      expect(container.querySelector<HTMLElement>(".absolute.inset-x-0.flex.justify-center")?.style.right).toBe("360px");
+      await act(async () => dock.setAttribute("data-assistant-dock-collapsed", "true"));
+      expect(Number.parseFloat(frame.style.left) + Number.parseFloat(frame.style.width) / 2).toBe(579);
+    } finally { dock.remove(); }
+  });
   it("keeps the floating edit tools legible over the dimmed canvas", async () => {
     getJobPrompt.mockResolvedValue({ prompt: "", referenceImages: [] });
 

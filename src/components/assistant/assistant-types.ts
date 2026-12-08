@@ -160,6 +160,7 @@ export interface AiAssistantProps {
   onSubmit: () => void;
   onStop: () => void;
   onClose?: () => void;
+  onMinimize?: () => void;
   onAttach?: () => void;
   onPasteImages?: (files: File[]) => void;
   onIntentSuggestionSelect?: (suggestion: string) => void;

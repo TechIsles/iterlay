@@ -586,7 +586,7 @@ export function AdvancedImageEditor({
                   .finally(() => setSavingAgentRequest(false));
               }}
             >
-              {uiText(savingAgentRequest ? "正在保存修改请求…" : "保存给 Agent")}
+              {uiText(savingAgentRequest ? "正在保存修改请求…" : "交给 Agent")}
             </Button>
           ) : null}
           <div className="flex-1" />

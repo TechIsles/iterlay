@@ -81,7 +81,7 @@ export async function startNodeServer(requestedPath: string) {
   try {
     await writeJsonAtomic(marker, { schemaVersion: 1, runtime: "node" });
     workbench = await createNodeWorkbench(directory);
-    commands = new WorkspaceCommands({ api: workbench.api, emit: () => workbench!.invalidate(), flush: async () => undefined, taskDirectory: path.join(directory, "workspace/cli-tasks") });
+    commands = new WorkspaceCommands({ appLinks: false, api: workbench.api, emit: () => workbench!.invalidate(), flush: async () => undefined, taskDirectory: path.join(directory, "workspace/cli-tasks") });
     server.requestTimeout = 30_000; server.headersTimeout = 10_000;
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
     const address = server.address();

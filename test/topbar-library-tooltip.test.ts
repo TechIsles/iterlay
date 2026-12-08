@@ -34,35 +34,39 @@ afterEach(async () => {
   root = undefined;
 });
 
+function createTopBarProps(): ComponentProps<typeof TopBar> {
+  return {
+    historyOpen: false,
+    commentOpen: false,
+    boardName: "测试画板",
+    boards: [],
+    onOpenLibrary: vi.fn(),
+    onOpenBoard: vi.fn(),
+    onPrefetchBoard: vi.fn(),
+    onCreateBoard: vi.fn(),
+    onRenameBoard: vi.fn(),
+    canBatchDownload: false,
+    onBatchDownload: vi.fn(),
+    onExportBoard: vi.fn(),
+    canUndo: false,
+    canRedo: false,
+    onUndo: vi.fn(),
+    onRedo: vi.fn(),
+    onToggleHistory: vi.fn(),
+    galleryAvailable: false,
+    galleryShortcutEnabled: false,
+    onOpenGallery: vi.fn(),
+    onToggleComment: vi.fn(),
+    onOpenImageTrash: vi.fn(),
+    onOpenShortcutHelp: vi.fn(),
+    onReplayTour: vi.fn()
+  } satisfies ComponentProps<typeof TopBar>;
+}
+
 describe("workspace top bar library tooltip", () => {
   it("closes and releases focus before opening the board library", async () => {
     const onOpenLibrary = vi.fn();
-    const props = {
-      historyOpen: false,
-      commentOpen: false,
-      boardName: "测试画板",
-      boards: [],
-      onOpenLibrary,
-      onOpenBoard: vi.fn(),
-      onPrefetchBoard: vi.fn(),
-      onCreateBoard: vi.fn(),
-      onRenameBoard: vi.fn(),
-      canBatchDownload: false,
-      onBatchDownload: vi.fn(),
-      onExportBoard: vi.fn(),
-      canUndo: false,
-      canRedo: false,
-      onUndo: vi.fn(),
-      onRedo: vi.fn(),
-      onToggleHistory: vi.fn(),
-      galleryAvailable: false,
-      galleryShortcutEnabled: false,
-      onOpenGallery: vi.fn(),
-      onToggleComment: vi.fn(),
-      onOpenImageTrash: vi.fn(),
-      onOpenShortcutHelp: vi.fn(),
-      onReplayTour: vi.fn()
-    } satisfies ComponentProps<typeof TopBar>;
+    const props = { ...createTopBarProps(), onOpenLibrary };
 
     container = document.createElement("div");
     document.body.append(container);
@@ -78,4 +82,51 @@ describe("workspace top bar library tooltip", () => {
     expect(document.activeElement).not.toBe(trigger);
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
   });
+
+  it("shows the active board details on focus and dismisses them when switching boards", async () => {
+    const board = {
+      id: "field", name: "FIELD · 便携音箱视觉探索", imageCount: 4,
+      createdAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-04T07:00:00.000Z"
+    };
+    const onOpenBoard = vi.fn();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root?.render(createElement(TopBar, {
+      ...createTopBarProps(), boardName: board.name, activeBoardId: board.id, boards: [board], onOpenBoard
+    })));
+
+    const trigger = container.querySelector<HTMLButtonElement>('[data-tour="board-switcher"]');
+    await act(async () => trigger?.focus());
+    const details = document.querySelector('[role="tooltip"]');
+    expect(details?.textContent).toContain(board.name);
+    expect(details?.textContent).toContain("4 张图片");
+    expect(details?.textContent).toContain("创建时间");
+    expect(details?.querySelector('time')?.dateTime).toBe(board.createdAt);
+    expect(details?.querySelectorAll('time')[1]?.dateTime).toBe(board.updatedAt);
+
+    await act(async () => trigger?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    const menu = document.querySelector('[role="menu"][data-state="open"]');
+    expect(menu).not.toBeNull();
+    const boardItem = menu?.querySelector<HTMLElement>('[role="menuitemradio"]');
+    expect(boardItem).not.toBeNull();
+    await act(async () => boardItem?.click());
+    expect(onOpenBoard).toHaveBeenCalledWith(board.id);
+  });
+
 });
+
+ it.each(["Codex", "Claude Code"])("机器人直接在 %s 继续，不再展示旧菜单", async (agentName) => {
+    const onContinueInAgent = vi.fn();
+    container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+    await act(async () => root?.render(createElement(TopBar, { ...createTopBarProps(), agentName, onContinueInAgent })));
+    const button = container.querySelector(`[aria-label="在 ${agentName} 继续"]`) as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    await act(async () => button.click());
+    expect(onContinueInAgent).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain("交接图片与继续创作");
+    expect(container.textContent).not.toContain("标注修改请求");
+    await act(async () => root?.render(createElement(TopBar, { ...createTopBarProps(), agentName, onContinueInAgent, agentBusy: true })));
+    expect((container.querySelector(`[aria-label="在 ${agentName} 继续"]`) as HTMLButtonElement).disabled).toBe(true);
+ });

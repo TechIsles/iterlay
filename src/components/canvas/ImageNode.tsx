@@ -49,6 +49,8 @@ export interface ImageNodeData extends ConnectionTargetPresentation {
   onCopy: () => void;
   onDuplicate?: (image: GeneratedImage) => void;
   onSave: (path: string) => Promise<void> | void;
+  onBackgroundChange?: (image: GeneratedImage, color: string | undefined) => void;
+  onSaveWithBackground?: (image: GeneratedImage) => Promise<void> | void;
   onQuickShare?: (images: GeneratedImage[]) => void;
   onExportWechat?: (images: GeneratedImage[]) => void;
   onReconstructInMasterGo?: (image: GeneratedImage) => void;
@@ -118,6 +120,8 @@ function ImageNodeComponent({ data, id, selected, width, height }: NodeProps): R
   onCopy,
   onDuplicate,
   onSave,
+  onBackgroundChange,
+  onSaveWithBackground,
   onQuickShare,
   onExportWechat,
   onReconstructInMasterGo,
@@ -455,7 +459,7 @@ function ImageNodeComponent({ data, id, selected, width, height }: NodeProps): R
       ) : null}
       <div
         className="relative h-full w-full overflow-hidden rounded-[7px] bg-muted"
-        style={{ aspectRatio: image.width && image.height ? `${image.width} / ${image.height}` : "1 / 1" }}
+        style={{ aspectRatio: image.width && image.height ? `${image.width} / ${image.height}` : "1 / 1", ...(image.backgroundColor ? { backgroundColor: image.backgroundColor } : {}) }}
       >
         {displayUrl ? (
           <img
@@ -496,6 +500,8 @@ function ImageNodeComponent({ data, id, selected, width, height }: NodeProps): R
           onCopy={onCopy}
           onDuplicate={onDuplicate}
           onSave={onSave}
+          onBackgroundChange={onBackgroundChange}
+          onSaveWithBackground={onSaveWithBackground}
           onQuickShare={onQuickShare}
           onExportWechat={onExportWechat}
           onReconstructInMasterGo={onReconstructInMasterGo}
@@ -510,7 +516,7 @@ function ImageNodeComponent({ data, id, selected, width, height }: NodeProps): R
         />
       ) : null}
       {showNodeChrome && image.source === "upload" ? (
-        <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-background/95 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-opacity group-hover:opacity-0">
+        <span className="pointer-events-none absolute bottom-full left-0 mb-1.5 rounded-md bg-background/95 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-opacity duration-150 group-hover:opacity-0 motion-reduce:transition-none">
           {uiText("上传")}</span>
       ) : null}
       {showNodeChrome && image.source === "slice" ? (
@@ -528,7 +534,7 @@ function ImageNodeComponent({ data, id, selected, width, height }: NodeProps): R
       {showNodeChrome && image.finalVersion ? (
         <span className="pointer-events-none absolute right-2 top-2 rounded-md border border-border bg-background/95 px-1.5 py-0.5 text-[10px] font-medium">
           {(() => {
-            const finalIndex = (image.versions ?? [{ path: image.path, jobId: image.jobId }]).findIndex((version) => version.path === image.finalVersion!.imagePath && version.jobId === image.finalVersion!.jobId);
+            const finalIndex = (image.versions ?? [{ path: image.path, jobId: image.jobId, original: image.original }]).findIndex((version) => (version.path === image.finalVersion!.imagePath || version.original?.imagePath === image.finalVersion!.imagePath) && version.jobId === image.finalVersion!.jobId);
             return finalIndex >= 0 ? uiText("最终稿 v{{ui:0}}", [finalIndex + 1]) : uiText("最终稿已失效");
           })()}
         </span>

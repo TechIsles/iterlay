@@ -258,13 +258,9 @@
 .fusion-edit-tools {
   padding: 2px 0 6px;
 }
-.prompt-fusion-surface:focus-within {
+.prompt-fusion .prompt-fusion-surface:focus-within {
   background: var(--chat-surface);
-  border-color: color-mix(
-    in srgb,
-    var(--chat-secondary) 45%,
-    var(--chat-border)
-  );
+  border-color: transparent;
   box-shadow: 0 3px 16px rgb(0 0 0 / 0.055);
 }
 .prompt-fusion-context {

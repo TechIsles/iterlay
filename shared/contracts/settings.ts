@@ -88,6 +88,8 @@ export interface AppSettings {
   wechatStickerExportEnabled?: boolean;
   /** 是否允许通过 Manager 创建图片的公网快速分享，默认开启。 */
   onlineImageSharingEnabled?: boolean;
+  /** 分享后台 API 根地址；空值使用环境变量或内置默认服务。 */
+  onlineSharingApiUrl?: string;
   /** “复制原图”的目标格式，默认 png。 */
   copyImageFormat?: CopyImageFormat;
   /** 是否在画板输入框上方显示快捷建议，默认关闭。 */

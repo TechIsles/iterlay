@@ -102,8 +102,8 @@ export function CodingAgentSettings({ disabled, providerReady, onOpenModels, onI
     <SettingsPageHeader title="Coding Agent" description={uiText("在你习惯的编程工具里使用 Iterlay。")}/>
     <div className="coding-agent-body">
     <SettingsGroup title={uiText("默认 Coding Agent")}>
-      <SettingsRow title={uiText("接收修改建议")}
-        description={uiText("评论面板的 AI 按钮会打开此 Agent，并带入评论建议、图片版本和画板上下文。")}
+      <SettingsRow title={uiText("继续创作的工具")}
+        description={uiText("顶部机器人按钮会打开此工具，带上当前画板和选中图片。")}
         stackControlOnNarrow control={<select
           aria-label={uiText("默认 Coding Agent")}
           value={defaultAgent ?? "codex"}
@@ -118,7 +118,7 @@ export function CodingAgentSettings({ disabled, providerReady, onOpenModels, onI
           <option value="claude-code">Claude Code</option>
         </select>}
       />
-      <p className="coding-agent-note">{uiText("Codex 会预填新对话草稿；Claude Code 会在 macOS 终端中打开，先与你确认修改方案。")}</p>
+      <p className="coding-agent-note">{uiText("Codex 会预填新对话草稿；Claude Code 会在 macOS 终端中打开。")}</p>
     </SettingsGroup>
     <nav className="coding-agent-steps" aria-label={uiText("配置步骤")}>
       <ol>

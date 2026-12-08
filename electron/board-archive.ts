@@ -91,8 +91,9 @@ export async function buildBoardArchive(
   for (const node of board.nodes) {
     if (isBoardImageNode(node)) {
       await addImage(node.imagePath);
+      if (node.original) await addImage(node.original.imagePath);
       if (node.derivation) await addImage(node.derivation.sourceImagePath);
-      for (const version of node.versions ?? []) await addImage(version.imagePath);
+      for (const version of node.versions ?? []) { await addImage(version.imagePath); if (version.original) await addImage(version.original.imagePath); }
       if (node.finalVersion) await addImage(node.finalVersion.imagePath);
     } else if (isBoardVideoNode(node)) {
       await addMedia(node.videoPath, "videos");
@@ -188,11 +189,12 @@ export async function buildBoardArchive(
         if (!pathMap.has(node.imagePath)) return [];
         const versions = node.versions
           ?.filter((version) => pathMap.has(version.imagePath))
-          .map((version) => ({ ...version, imagePath: pathMap.get(version.imagePath)! }));
+          .map((version) => ({ ...version, imagePath: pathMap.get(version.imagePath)!, original: version.original && pathMap.has(version.original.imagePath) ? { ...version.original, imagePath: pathMap.get(version.original.imagePath)! } : undefined }));
         const remappedActive = versions?.findIndex((version) => version.imagePath === pathMap.get(node.imagePath));
         return [{
           ...node,
           imagePath: pathMap.get(node.imagePath)!,
+          original: node.original && pathMap.has(node.original.imagePath) ? { ...node.original, imagePath: pathMap.get(node.original.imagePath)! } : undefined,
           finalVersion: remapFinalVersion(node.finalVersion, (value) => pathMap.get(value) ?? `missing/${path.basename(value)}`),
           derivation:
             node.derivation && pathMap.has(node.derivation.sourceImagePath)

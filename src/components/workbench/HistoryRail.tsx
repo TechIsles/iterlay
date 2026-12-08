@@ -156,6 +156,7 @@ function HistoryItem({
   const [deliveryError, setDeliveryError] = useState("");
 
   const closeTimerRef = useRef<number | null>(null);
+  const deliveryDropdownOpen = useRef(false);
   const meta = job.delivery?.status === "failed"
     ? { label: "已生成 · 交付待处理", icon: AlertCircle, className: "text-amber-700 dark:text-amber-300" }
     : job.delivery?.status === "processing"
@@ -181,12 +182,15 @@ function HistoryItem({
 
   function scheduleClose(): void {
     clearCloseTimer();
-    if (pinned) return;
+    if (pinned || deliveryDropdownOpen.current) return;
     closeTimerRef.current = window.setTimeout(() => onCloseDetails(job.id), 160);
   }
 
   function handleOpenChange(nextOpen: boolean): void {
-    if (!nextOpen) onCloseDetails(job.id);
+    if (!nextOpen) {
+      deliveryDropdownOpen.current = false;
+      onCloseDetails(job.id);
+    }
   }
 
   function handleItemClick(): void {
@@ -290,7 +294,15 @@ function HistoryItem({
             <p role="status" className="text-xs leading-5 text-amber-700 dark:text-amber-300">{uiText("生成已完成，原图已保留，本地交付待处理。")}</p>
             <p className="break-words text-xs leading-5 text-muted-foreground">{job.delivery.error}</p>
             {onRetryDelivery ? <>
-              <ImageDeliverySettings value={retryOptions} showToggle={false} onChange={(options) => setRetryOptions(options ?? {})} />
+              <ImageDeliverySettings
+                value={retryOptions}
+                showToggle={false}
+                onChange={(options) => setRetryOptions(options ?? {})}
+                onDropdownOpenChange={(next) => {
+                  deliveryDropdownOpen.current = next;
+                  if (next) clearCloseTimer();
+                }}
+              />
               <Button size="sm" variant="outline" disabled={retrying} onClick={async () => {
                 setRetrying(true); setDeliveryError("");
                 try { await onRetryDelivery(job, retryOptions); }

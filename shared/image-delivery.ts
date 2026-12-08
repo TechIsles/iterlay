@@ -44,11 +44,15 @@ export interface ImageDeliveryManifest {
 export interface ImageDeliveryExportResult { ok: boolean; path?: string; manifest?: ImageDeliveryManifest }
 
 export function imageNodeVersions(node: BoardNodeSnapshot): BoardNodeVersion[] {
-  return node.versions?.length ? node.versions : [{ imagePath: node.imagePath, jobId: node.jobId, width: node.width, height: node.height }];
+  return node.versions?.length ? node.versions : [{ imagePath: node.imagePath, jobId: node.jobId, width: node.width, height: node.height, original: node.original }];
 }
 
 export function resolveImageVersion(node: BoardNodeSnapshot, identity: ImageVersionIdentity): BoardNodeVersion {
-  const matches = imageNodeVersions(node).filter((version) => version.imagePath === identity.imagePath && version.jobId === identity.jobId);
+  const matches = imageNodeVersions(node).flatMap((version) => {
+    if (version.jobId !== identity.jobId) return [];
+    if (version.imagePath === identity.imagePath) return [version];
+    return version.original?.imagePath === identity.imagePath ? [{ ...version.original, jobId: version.jobId }] : [];
+  });
   if (matches.length !== 1) throw new Error("固定源版本已移除或无法唯一解析，请重新选择；不会自动改用当前版本。");
   return matches[0];
 }

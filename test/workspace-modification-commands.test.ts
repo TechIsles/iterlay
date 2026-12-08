@@ -31,7 +31,7 @@ describe("workspace annotation-request completion events", () => {
       id: request.id, claimToken: "owner-token", resultJobId: "job", resultPaths: ["/managed/result.png"], error: undefined
     });
     expect(f.emit).toHaveBeenCalledOnce();
-    expect(f.emit).toHaveBeenCalledWith({ type: "board-updated", boardId: request.boardId });
+    expect(f.emit).toHaveBeenCalledWith({ type: "board-updated", boardId: request.boardId, preserveView: true });
     expect(args).toEqual({
       requestId: request.id, claimToken: "owner-token", resultJobId: "job", resultPaths: ["/managed/result.png"],
       ...(callerBoardId ? { boardId: callerBoardId } : {})
@@ -104,7 +104,7 @@ describe("workspace annotation-request paid execution", () => {
       const updated = await boards.getBoard(board.id);
       const image = updated!.nodes.find(isBoardImageNode)!;
       expect(image.versions?.filter(version => version.imagePath === job.outputImagePaths[0])).toHaveLength(1);
-      expect(f.emit).toHaveBeenLastCalledWith({ type: "board-updated", boardId: board.id });
+      expect(f.emit).toHaveBeenLastCalledWith({ type: "board-updated", boardId: board.id, preserveView: true });
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
 });

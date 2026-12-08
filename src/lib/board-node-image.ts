@@ -25,14 +25,17 @@ export function serializeGeneratedImage(
     y: layout.y,
     width: image.width,
     height: image.height,
+    original: image.original,
     displayWidth: layout.width,
     derivation: image.derivation,
     finalVersion: image.finalVersion,
+    backgroundColor: image.backgroundColor,
     versions: hasVersions ? image.versions?.map((version) => ({
       imagePath: version.path,
       jobId: version.jobId,
       width: version.width,
-      height: version.height
+      height: version.height,
+      original: version.original
     })) : undefined,
     activeVersion: hasVersions ? activeVersion : undefined
   };
@@ -52,7 +55,8 @@ export function hydrateGeneratedImage(
       dataUrl: imageUrls[version.imagePath],
       jobId: version.jobId,
       width: version.width,
-      height: version.height
+      height: version.height,
+      original: version.original
     }));
   const activeVersion = versions?.findIndex((version) => version.path === node.imagePath) ?? -1;
   const hasVersions = (versions?.length ?? 0) > 1 && activeVersion >= 0;
@@ -65,8 +69,10 @@ export function hydrateGeneratedImage(
     source: node.source,
     width: node.width,
     height: node.height,
+    original: node.original ?? versions?.[activeVersion]?.original,
     derivation: node.derivation,
     finalVersion: node.finalVersion,
+    backgroundColor: node.backgroundColor,
     versions: hasVersions ? versions : undefined,
     activeVersion: hasVersions ? activeVersion : undefined
   };

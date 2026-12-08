@@ -76,6 +76,13 @@ export function useCanvasWorkflowNodeActions({
     reportCanvasChange();
   }, [onUpdate, reportCanvasChange, updateWorkflowNodeProjection]);
 
+  const onTextStyleChange = useCallback((id: string, patch: Partial<BoardTextNode>, record = true): void => {
+    if (record) recordCanvasChange();
+    updateWorkflowNodeProjection(id, patch, patch.displayHeight);
+    onUpdate?.(id, patch);
+    reportCanvasChange();
+  }, [onUpdate, recordCanvasChange, reportCanvasChange, updateWorkflowNodeProjection]);
+
   const onGenerationChange = useCallback((
     id: string,
     patch: Partial<GenerationNodeConfig>
@@ -156,6 +163,7 @@ export function useCanvasWorkflowNodeActions({
   return useMemo(() => ({
     onBeforeChange: recordCanvasChange,
     onTextChange,
+    onTextStyleChange,
     onTextHeightChange,
     onGenerationChange,
     onRunGeneration,
@@ -165,6 +173,7 @@ export function useCanvasWorkflowNodeActions({
     onGenerationHeightChange,
     onRunGeneration,
     onTextChange,
+    onTextStyleChange,
     onTextHeightChange,
     recordCanvasChange
   ]);

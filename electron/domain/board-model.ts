@@ -367,7 +367,8 @@ export function boardStoragePaths(board: BoardData): string[] {
   for (const node of board.nodes) {
     if (isBoardImageNode(node)) {
       addMediaPath(node.imagePath);
-      for (const version of node.versions ?? []) addMediaPath(version.imagePath);
+      addMediaPath(node.original?.imagePath);
+      for (const version of node.versions ?? []) { addMediaPath(version.imagePath); addMediaPath(version.original?.imagePath); }
       addMediaPath(node.finalVersion?.imagePath);
     } else if (isBoardVideoNode(node)) {
       addMediaPath(node.videoPath);

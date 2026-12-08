@@ -64,6 +64,8 @@ import { GENERATION_OUTPUT_HORIZONTAL_GAP } from "../../shared/generation-output
 import { reconcileVideoGenerationPlaceholder } from "../../shared/video-generation-placeholder.js";
 import { MutationQueue, writeJsonAtomic } from "./atomic-json.js";
 import { resolveImageVersion, resolveDeliverySource, validateImageDeliveryRecipe, type ImageVersionIdentity, type ImageDeliveryRecipe } from "../../shared/image-delivery.js";
+import { normalizeCreativeVersions } from "../../shared/image-creative-versions.js";
+import type { GenerationJob } from "../../shared/types.js";
 
 interface BoardsState {
   lastOpenedBoardId?: string;
@@ -120,7 +122,8 @@ export class BoardStore {
 
   constructor(
     dataDir: string,
-    private readonly resolveImageDimensions?: BoardImageDimensionsResolver
+    private readonly resolveImageDimensions?: BoardImageDimensionsResolver,
+    private readonly resolveGenerationJob?: (id: string) => Promise<GenerationJob | undefined>
   ) {
     this.boardsDir = path.join(dataDir, "boards");
     this.trashDir = path.join(dataDir, "board-trash");
@@ -551,7 +554,7 @@ export class BoardStore {
       const selected = versions[versionIndex];
       const updated: BoardNodeSnapshot = {
         ...target,
-        imagePath: selected.imagePath,
+        imagePath: selected.imagePath, original: selected.original,
         jobId: selected.jobId,
         width: selected.width,
         height: selected.height,
@@ -633,8 +636,9 @@ export class BoardStore {
       videoSequences: payload.videoSequences ?? current?.videoSequences ?? [],
       deliveryRecipes: payload.deliveryRecipes?.map(validateImageDeliveryRecipe) ?? current?.deliveryRecipes ?? []
     };
-    await this.writeBoard(board);
-    return board;
+    const normalized = await this.normalizeDeliveryVersions(board);
+    await this.writeBoard(normalized);
+    return normalized;
   }
 
   async renameBoard(id: string, name: string): Promise<BoardData | null> {
@@ -1183,11 +1187,11 @@ export class BoardStore {
       const nodes = current.nodes.map((node) => {
         if (node.id !== nodeId || !isBoardImageNode(node)) return node;
         const base: BoardNodeVersion[] = node.versions ?? [
-          { imagePath: node.imagePath, jobId: node.jobId, width: node.width, height: node.height }
+          { imagePath: node.imagePath, jobId: node.jobId, width: node.width, height: node.height, original: node.original }
         ];
         const all = [...base, ...versions];
         const newest = all[all.length - 1];
-        return { ...node, versions: all, activeVersion: all.length - 1, imagePath: newest.imagePath,
+        return { ...node, versions: all, activeVersion: all.length - 1, imagePath: newest.imagePath, original: newest.original,
           jobId: newest.jobId, width: newest.width, height: newest.height };
       });
       await this.saveBoardUnlocked({ id, nodes });
@@ -1325,8 +1329,9 @@ export class BoardStore {
     const version = this.boardVersions.get(id) ?? 0;
     try {
       const raw = await readFile(filePath, "utf8");
-      const board = normalizeStoredBoard(JSON.parse(raw));
-      if (!board) throw new Error("画板数据结构无效。");
+      const parsed = normalizeStoredBoard(JSON.parse(raw));
+      if (!parsed) throw new Error("画板数据结构无效。");
+      const board = await this.normalizeDeliveryVersions(parsed);
       if ((this.boardVersions.get(id) ?? 0) === version) {
         this.rememberBoard(board);
         // rememberBoard owns a clone; the newly parsed value is safe to return.
@@ -1337,6 +1342,18 @@ export class BoardStore {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw new Error(`无法读取画板文件：${filePath}。原文件已保留，请检查格式和目录权限。`, { cause: error });
     }
+  }
+
+  private async normalizeDeliveryVersions(board: BoardData): Promise<BoardData> {
+    const ids = [...new Set(board.nodes.filter(isBoardImageNode).flatMap((node) => (node.versions ?? []).map((version) => version.jobId)))];
+    const jobs = new Map<string, GenerationJob>();
+    if (this.resolveGenerationJob) {
+      await mapTaskPool(ids, 8, async (id) => {
+        const job = await this.resolveGenerationJob!(id);
+        if (job) jobs.set(id, job);
+      });
+    }
+    return { ...board, nodes: board.nodes.map((node) => isBoardImageNode(node) ? normalizeCreativeVersions(node, jobs) : node) };
   }
 
   private async writeBoard(board: BoardData): Promise<void> {

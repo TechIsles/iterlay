@@ -1,3 +1,4 @@
+import { CanvasColorPicker } from "../CanvasColorPicker";
 import { isOriginalFormatImage } from "@shared/image-output";
 import { translateSourceText } from "@/i18n/ui-text";
 import { useUiText } from "@/i18n";
@@ -32,7 +33,7 @@ import { iterlayToast } from "@/components/ui/iterlay-toast";
 import { copyImageDataUrlToClipboard } from "@/lib/clipboard-images";
 import { EASE_OUT } from "@/lib/motion";
 import { resolveImageToolbarSide } from "../image-toolbar-position";
-import { canExtractImageTemplate } from "../image-toolbar-visibility";
+import { canExtractImageTemplate, canSetImageBackground } from "../image-toolbar-visibility";
 import type { GeneratedImage } from "../image-node-model";
 
 const actionButtonClass =
@@ -62,6 +63,8 @@ interface ImageNodeToolbarProps {
   onCopy: () => void;
   onDuplicate?: (image: GeneratedImage) => void;
   onSave: (path: string) => Promise<void> | void;
+  onBackgroundChange?: (image: GeneratedImage, color: string | undefined) => void;
+  onSaveWithBackground?: (image: GeneratedImage) => Promise<void> | void;
   onQuickShare?: (images: GeneratedImage[]) => void;
   onExportWechat?: (images: GeneratedImage[]) => void;
   onReconstructInMasterGo?: (image: GeneratedImage) => void;
@@ -108,6 +111,8 @@ export function ImageNodeToolbar({
   onCopy,
   onDuplicate,
   onSave,
+  onBackgroundChange,
+  onSaveWithBackground,
   onQuickShare,
   onExportWechat,
   onReconstructInMasterGo,
@@ -125,12 +130,13 @@ export function ImageNodeToolbar({
   const [isRemovingBackground, setIsRemovingBackground] = useState(false);
   const [isCopyingToClipboard, setIsCopyingToClipboard] = useState(false);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [removeBackgroundNoticeOpen, setRemoveBackgroundNoticeOpen] = useState(false);
   const reduceMotion = Boolean(useReducedMotion());
 
   useEffect(() => {
-    onInteractionOpenChange(downloadMenuOpen || removeBackgroundNoticeOpen);
-  }, [downloadMenuOpen, onInteractionOpenChange, removeBackgroundNoticeOpen]);
+    onInteractionOpenChange(downloadMenuOpen || removeBackgroundNoticeOpen || colorPickerOpen);
+  }, [downloadMenuOpen, onInteractionOpenChange, removeBackgroundNoticeOpen, colorPickerOpen]);
 
   async function copyImageToSystemClipboard(): Promise<void> {
     if (isCopyingToClipboard || !image.dataUrl) return;
@@ -159,6 +165,7 @@ export function ImageNodeToolbar({
         onPointerEnter={hoverEnabled ? onPointerEnter : undefined}
         onPointerLeave={hoverEnabled ? onPointerLeave : undefined}
       >
+        {onBackgroundChange && canSetImageBackground(image) ? <CanvasColorPicker value={image.backgroundColor} onChange={color => onBackgroundChange(image, color)} onOpenChange={setColorPickerOpen} /> : null}
         {onEdit && canEdit && !isOriginalFormatImage(image.path) ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -281,6 +288,7 @@ export function ImageNodeToolbar({
                       <Download aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />{uiText("下载原图")}<Shortcut>D</Shortcut>
                     </button>
                   ) : null}
+                  {onSaveWithBackground && canSetImageBackground(image) && image.backgroundColor && image.backgroundColor !== "transparent" ? <button type="button" role="menuitem" onClick={() => { closeMenu(); void onSaveWithBackground(image); }} className={menuButtonClass}><Download aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />{uiText("下载带底色图片")}</button> : null}
                   {onRemoveBackground && image.path && !isOriginalFormatImage(image.path) ? (
                     <Popover
                       open={removeBackgroundNoticeOpen}

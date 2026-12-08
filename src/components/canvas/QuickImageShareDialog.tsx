@@ -56,7 +56,7 @@ export function QuickImageShareDialog({
     void getImageWorkbenchApi().startOnlineImageShare({
       ...(isSingleImage ? { sourcePath: image.path, jobId: image.jobId || undefined } : {
         sourcePaths: images.map((item) => item.path),
-        jobIds: images.map((item) => item.jobId)
+      jobIds: images.map((item) => item.jobId ?? "")
       }),
       showPrompt,
       origin: boardId ? { boardId, nodeIds: images.map((item) => item.id) } : undefined

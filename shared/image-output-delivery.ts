@@ -11,8 +11,8 @@ export function deliveryBoardVersions(job: GenerationJob, index: number): BoardN
   const output = job.outputImagePaths[index];
   if (!output || original === output) return undefined;
   return [
-    { imagePath: original, jobId: job.id, width: job.originalOutputMetadata?.[index]?.width, height: job.originalOutputMetadata?.[index]?.height },
-    { imagePath: output, jobId: job.id, width: job.outputMetadata?.[index]?.width, height: job.outputMetadata?.[index]?.height }
+    { imagePath: output, jobId: job.id, width: job.outputMetadata?.[index]?.width, height: job.outputMetadata?.[index]?.height,
+      original: { imagePath: original, width: job.originalOutputMetadata?.[index]?.width, height: job.originalOutputMetadata?.[index]?.height } }
   ];
 }
 

@@ -54,6 +54,11 @@ export function registerSharingIpc({
     const token = crypto.randomUUID();
     const route = `/${token}/${encodeURIComponent(path.basename(targetPath))}`;
     const server = createServer((request, response) => {
+      if (request.method === "GET" && request.url === `${route}/manifest`) {
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        response.end(JSON.stringify({ title: path.basename(targetPath), kind: "file", items: [{ path: "/", name: path.basename(targetPath), contentType: mimeFromSharedPath(targetPath) }] }));
+        return;
+      }
       if (request.method !== "GET" || (request.url !== route && request.url !== `${route}/`)) {
         response.statusCode = 404;
         response.end("Not found");
@@ -177,6 +182,7 @@ export function registerSharingIpc({
       showPrompt: sourcePaths.length === 1 && request.showPrompt,
       imageCount: sharedImages.length
     }), "utf8");
+    const sharePromptEnabled = request.showPrompt;
     const token = crypto.randomUUID();
     const route = `/${token}`;
     const server = createServer((request, response) => {
@@ -184,6 +190,20 @@ export function registerSharingIpc({
       if (request.method !== "GET") {
         response.statusCode = 404;
         response.end("Not found");
+        return;
+      }
+      if (requestPath === `${route}/manifest`) {
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        response.end(JSON.stringify({ title: "图片分享", kind: "image", items: sharedImages.map((image, index) => ({
+          path: sharedImages.length === 1 ? "/image" : `/images/${index + 1}`,
+          name: image.fileName,
+          contentType: mimeFromSharedPath(image.targetPath),
+          prompt: sharePromptEnabled ? (sharedImages.length === 1 ? job?.prompt ?? "" : collectionDetails[index]?.prompt ?? "") : "",
+          references: (sharedImages.length === 1 ? references : collectionDetails[index]?.references ?? []).map((reference, referenceIndex) => ({
+            path: sharedImages.length === 1 ? `/references/${referenceIndex + 1}` : `/images/${index + 1}/references/${referenceIndex + 1}`,
+            name: path.basename(reference.filePath), contentType: mimeFromSharedPath(reference.filePath)
+          }))
+        })) }));
         return;
       }
       if (requestPath === route || requestPath === `${route}/`) {
@@ -375,6 +395,13 @@ export function registerSharingIpc({
           return;
         }
         const requestUrl = new URL(request.url, "http://localhost");
+        if (requestUrl.pathname === `${pageRoute}/manifest`) {
+          response.setHeader("Content-Type", "application/json; charset=utf-8");
+          response.end(JSON.stringify({ title: path.basename(safeFolderPath), kind: "wechat-stickers", items: stickerNames.map((name) => ({
+            path: `/stickers/${encodeURIComponent(name)}`, name, contentType: mimeFromSharedPath(name)
+          })), ...(safeZipPath ? { archive: { path: "/package.zip", name: path.basename(safeZipPath), contentType: "application/zip" } } : {}) }));
+          return;
+        }
         if (requestUrl.pathname === pageRoute || requestUrl.pathname === `${pageRoute}/`) {
           const page = buildWechatMobileSharePage({
             packageName: path.basename(safeFolderPath),
@@ -451,7 +478,7 @@ export function registerSharingIpc({
     return { ok: true };
   });
   ipcMain.handle("sharing:getActive", () => {
-    if (activeOnlineShare && activeOnlineShare.expiresAt <= Date.now()) {
+    if (activeOnlineShare && (!publicShareClient.isActive || activeOnlineShare.expiresAt <= Date.now())) {
       void stopWechatShareServer();
       return null;
     }

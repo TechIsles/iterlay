@@ -1,4 +1,11 @@
-import { deliveryNodeIndex } from "@shared/image-output-delivery";
+import { useAgentSelection } from "@/features/boards/use-agent-selection";
+import { normalizeCanvasColor } from "@shared/canvas-appearance";
+import { addImageBackground } from "@/lib/image-background";
+import { isBoardLinkNode } from "@shared/types";
+import type { BoardTextNode } from "@shared/types";
+import { ExternalBoardSync } from "@/features/boards/external-board-sync";
+import { CANVAS_EDITOR_FLUSH_EVENT, type BoardSavePayload } from "@shared/types";
+import { deliveryBoardVersions, deliveryNodeIndex } from "@shared/image-output-delivery";
 import { isOriginalFormatImage } from "@shared/image-output";
 import { automaticVideoPlacement } from "@/lib/automatic-video-placement";
 import { connectTemplatePersistence, readPersistedTemplates } from "@/lib/template-persistence";
@@ -40,6 +47,7 @@ import type { AssistantGenerationRequest } from "@/components/workbench/PromptDo
 import { ProviderStatusNotice } from "@/components/workbench/ProviderStatusNotice";
 import { ReferralInviteDialog } from "@/components/workbench/ReferralInviteDialog";
 import { CodingAgentHint } from "@/components/workbench/settings/CodingAgentHint";
+import { WorkbenchCommandPalette } from "@/components/workbench/WorkbenchCommandPalette";
 import { reconcileBoardSave } from "@/features/boards/reconcile-board-save";
 import type { ActiveBoard,CanvasLayoutState,CanvasPersistedNode } from "@/features/boards/types";
 import { useBoardHistory } from "@/features/boards/use-board-history";
@@ -102,7 +110,6 @@ import { notifyVideoJob as showVideoJobNotification } from "@/lib/video-job-noti
 import { promoteRecentlyUsedBoard,sortBoardsByRecentUse } from "@shared/board-order";
 import { isComicDramaNode } from "@shared/comic-drama";
 import { INITIAL_DEMO_BOARD_NAME } from "@shared/demo-board";
-import type { AgentEditDraft } from "@shared/modification-requests";
 
 
 import { restoreGenerationHistoryJob,reuseGenerationHistoryPrompt } from "@shared/generation-history";
@@ -231,7 +238,6 @@ const CanvasShortcutHelpDialog = lazy(() =>
 const FeatureTour = lazy(() =>
   import("@/components/onboarding/FeatureTour").then((module) => ({ default: module.FeatureTour }))
 );
-const ModificationRequestsDialog = lazy(()=>import("@/components/workbench/ModificationRequestsDialog").then(module=>({default:module.ModificationRequestsDialog})));
 const ImageDeliveryDialog = lazy(()=>import("@/components/workbench/ImageDeliveryDialog").then(module=>({default:module.ImageDeliveryDialog})));
 const HistoryRail = lazy(() =>
   import("@/components/workbench/HistoryRail").then((module) => ({ default: module.HistoryRail }))
@@ -315,7 +321,7 @@ const GALLERY_REVEAL_DURATION = 0.18;
 const GALLERY_EXIT_DURATION = 0.14;
 const IS_MAC_PLATFORM = /Mac|iPhone|iPad|iPod/u.test(navigator.platform);
 
-type LibraryInitialTab = "boards" | "assets" | "scenes" | "trash" | "inspiration";
+type LibraryInitialTab = "create" | "boards" | "assets" | "scenes" | "trash" | "inspiration";
 
 const defaultProvider: ProviderConfig = { ...COMMUNITY_IMAGE_PROVIDER };
 
@@ -669,6 +675,9 @@ export default function App(): React.ReactElement {
     nonce: number;
   } | null>(null);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const openCommandPalette = useCallback((): void => setCommandPaletteOpen(true), []);
+  const [libraryNavigationNonce, setLibraryNavigationNonce] = useState(0);
   const [skillUpgradeDetails, setSkillUpgradeDetails] = useState<AgentSkillUpgradeDetail[]>([]);
   const [skillUpgradeDetailsOpen, setSkillUpgradeDetailsOpen] = useState(false);
   const [referralInviteOpen, setReferralInviteOpen] = useState(false);
@@ -768,6 +777,7 @@ export default function App(): React.ReactElement {
   const activeBoardRef = useRef<ActiveBoard | null>(activeBoard);
   activeBoardRef.current = activeBoard;
   const cliPendingImageIdsRef = useRef(new Map<string, string[]>());
+  const cliActiveTaskCountsRef = useRef(new Map<string, number>());
   const cliPendingEditTargetIdsRef = useRef(new Map<string, string>());
   const deletedBoardIdsRef = useRef(new Set<string>());
   const boardThumbnailRef = useRef<{ key: string; dataUrl: string }>({ key: "", dataUrl: "" });
@@ -821,7 +831,7 @@ export default function App(): React.ReactElement {
     textProviderReady
   );
   const editTarget = editTargetId ? (images.find((image) => image.id === editTargetId) ?? null) : null;
-  const [modificationRequestsOpen,setModificationRequestsOpen] = useState(false);
+  useAgentSelection(activeBoard?.id ?? null, selectedCanvasNodeIds, images.filter(image => selectedCanvasNodeIds.includes(image.id)).map(image => image.path).join("\n"));
   const [imageDeliveryOpen,setImageDeliveryOpen] = useState(false);
   const [imageDeliveryBoard,setImageDeliveryBoard] = useState<BoardData|null>(null);
   const [initialImageDeliveryRecipe,setInitialImageDeliveryRecipe] = useState<ImageDeliveryRecipe|null>(null);
@@ -972,7 +982,20 @@ export default function App(): React.ReactElement {
 
   // ---------- 画板：自动保存与切换 ----------
 
-  const { boardSaveCoordinator, persistBoard, scheduleBoardSave, flushBoardSave, observeBoard } = useBoardPersistence({
+  function rebaseCanvasHistory(saved: BoardDetail, submitted: BoardSavePayload): void {
+    const rebase = (snapshot: CanvasUndoSnapshot): CanvasUndoSnapshot => {
+      if (snapshot.boardId !== saved.id) return snapshot;
+      const merged = reconcileBoardSave(saved, submitted, {
+        ...snapshot,
+        images: [...snapshot.images.filter((image) => !image.pending), ...imagesRef.current.filter((image) => image.pending)]
+      });
+      return { ...snapshot, ...merged, selectedIds: snapshot.selectedIds.filter((id) => merged.positions[id]) };
+    };
+    canvasUndoStackRef.current = canvasUndoStackRef.current.map(rebase);
+    canvasRedoStackRef.current = canvasRedoStackRef.current.map(rebase);
+  }
+
+  const { boardSaveCoordinator, persistBoard, scheduleBoardSave, flushBoardSave, observeBoard, getObservedBoard } = useBoardPersistence({
     activeBoard: activeBoardRef, deletedBoardIds: deletedBoardIdsRef,
     images: imagesRef, workflowNodes: workflowNodesRef, layout: canvasStateRef,
     thumbnail: boardThumbnailRef, detailCache: boardDetailCacheRef, getApi: getWorkbenchApi,
@@ -981,8 +1004,9 @@ export default function App(): React.ReactElement {
     )),
     onRebased: (saved, submitted) => {
       if (activeBoardRef.current?.id !== saved.id) return;
+      rebaseCanvasHistory(saved, submitted);
       const reconciled = reconcileBoardSave(saved, submitted, {
-        images: imagesRef.current, workflowNodes: workflowNodesRef.current, positions: canvasStateRef.current.positions
+        images: imagesRef.current, workflowNodes: workflowNodesRef.current, positions: canvasStateRef.current.positions, connections: canvasStateRef.current.connections
       });
       imagesRef.current = reconciled.images;
       workflowNodesRef.current = reconciled.workflowNodes;
@@ -991,7 +1015,7 @@ export default function App(): React.ReactElement {
       setWorkflowNodes(reconciled.workflowNodes);
       setCanvasConnectionsVersion((version) => version + 1);
       setCanvasRestoreSnapshot((current) => ({
-        nonce: (current?.nonce ?? 0) + 1, positions: reconciled.positions, connections: reconciled.connections,
+        nonce: (current?.nonce ?? 0) + 1, preserveSelection: true, positions: reconciled.positions, connections: reconciled.connections,
         selectedIds: selectedCanvasNodeIds.filter((id) => reconciled.positions[id])
       }));
     },
@@ -1300,6 +1324,7 @@ export default function App(): React.ReactElement {
           (node): node is CanvasPersistedNode => (
             node.type === "canvas"
             || isBoardTextNode(node)
+            || isBoardLinkNode(node)
             || isBoardGenerationNode(node)
             || isBoardVideoNode(node)
             || isBoardVideoGenerationNode(node)
@@ -1403,6 +1428,38 @@ export default function App(): React.ReactElement {
     return () => { active = false; unsubscribe(); };
   }, [getWorkbenchApi, reportWorkbenchError]);
 
+  const applyExternalBoard = useStableCallback((detail: BoardDetail, merged: ReturnType<typeof reconcileBoardSave>): void => {
+    if (activeBoardRef.current?.id !== detail.id) return;
+    const base = getObservedBoard(detail.id);
+    if (base) rebaseCanvasHistory(detail, { id: detail.id, nodes: base.nodes, connections: base.connections });
+    observeBoard(detail);
+    imagesRef.current = merged.images;
+    workflowNodesRef.current = merged.workflowNodes;
+    canvasStateRef.current = { ...canvasStateRef.current, positions: merged.positions, connections: merged.connections };
+    setImages(merged.images);
+    setWorkflowNodes(merged.workflowNodes);
+    setVideoUrls((current) => ({ ...current, ...detail.media }));
+    setCanvasConnectionsVersion((version) => version + 1);
+    setCanvasRestoreSnapshot((current) => ({
+      nonce: (current?.nonce ?? 0) + 1, preserveSelection: true, positions: merged.positions, connections: merged.connections,
+      selectedIds: selectedCanvasNodeIds.filter((id) => merged.positions[id])
+    }));
+    setComicDramaSnapshot({ boardId: detail.id, revision: detail.revision ?? 0,
+      nodes: merged.workflowNodes.filter((node) => isComicDramaNode(node) || node.type === "video-sequence-entry") as ComicDramaBoardSnapshot["nodes"],
+      connections: merged.connections, groups: detail.groups ?? [] });
+    boardDetailCacheRef.current.delete(detail.id);
+  });
+  const externalBoardSync = useMemo(() => new ExternalBoardSync({
+    activeBoardId: () => activeBoardRef.current?.id,
+    readBoard: async (id) => await getWorkbenchApi()?.getBoard(id) ?? null,
+    observedBoard: getObservedBoard,
+    pendingSave: () => boardSaveCoordinator.pending,
+    flushInputs: () => window.dispatchEvent(new Event(CANVAS_EDITOR_FLUSH_EVENT)),
+    current: () => ({ images: imagesRef.current, workflowNodes: workflowNodesRef.current,
+      positions: canvasStateRef.current.positions, connections: canvasStateRef.current.connections }),
+    apply: applyExternalBoard
+  }), [applyExternalBoard, boardSaveCoordinator, getObservedBoard, getWorkbenchApi]);
+
   // CLI runs outside React and mutates boards through the preload API. Reconcile the
   // local workbench so its pending state and persisted canvas snapshot stay authoritative.
   useEffect(() => {
@@ -1446,6 +1503,7 @@ export default function App(): React.ReactElement {
           : [];
         void (async () => {
           if (activeBoardRef.current?.id !== boardId) await openBoard(boardId);
+          setLibraryOpen(false);
           if (nodeIds.length > 0) setSelectionTarget({ ids: nodeIds, nonce: Date.now() });
         })();
         return;
@@ -1456,14 +1514,18 @@ export default function App(): React.ReactElement {
           ? detail.nodeIds.filter((id): id is string => typeof id === "string")
           : [];
         void (async () => {
-          await openBoard(boardId, undefined, { forceReload: activeBoardRef.current?.id === boardId });
+          if (activeBoardRef.current?.id === boardId) await externalBoardSync.update(boardId);
+          else await openBoard(boardId);
+          setLibraryOpen(false);
           if (nodeIds.length > 0) setSelectionTarget({ ids: nodeIds, nonce: Date.now() });
         })();
         return;
       }
 
       if (detail.type === "generation-started" && boardId && operationId) {
-        const count = typeof detail.count === "number" ? detail.count : 1;
+        if (cliActiveTaskCountsRef.current.has(operationId)) return;
+        const count = typeof detail.count === "number" && Number.isFinite(detail.count) ? Math.max(1, Math.floor(detail.count)) : 1;
+        cliActiveTaskCountsRef.current.set(operationId, count);
         const mode = detail.mode === "edit" ? "edit" : "generate";
         const prompt = typeof detail.prompt === "string" ? detail.prompt : "";
         const size = typeof detail.size === "string" ? parseSizeDimensions(detail.size) : null;
@@ -1477,6 +1539,8 @@ export default function App(): React.ReactElement {
               dataUrl: "",
               jobId: "",
               pending: true,
+              preserveViewportOnCreate: true,
+              selectOnCreate: false,
               generationStatus: "running" as const,
               pendingStartedAt: Date.now(),
               pendingPrompt: prompt,
@@ -1490,7 +1554,7 @@ export default function App(): React.ReactElement {
         if (mode === "edit" && activeBoardRef.current?.id === boardId) {
           const sourcePath = typeof detail.sourcePath === "string" ? detail.sourcePath : "";
           const target = imagesRef.current.find((image) =>
-            image.path === sourcePath || image.versions?.some((version) => version.path === sourcePath)
+            image.path === sourcePath || image.original?.imagePath === sourcePath || image.versions?.some((version) => version.path === sourcePath || version.original?.imagePath === sourcePath)
           );
           if (target) {
             cliPendingEditTargetIdsRef.current.set(operationId, target.id);
@@ -1522,49 +1586,19 @@ export default function App(): React.ReactElement {
 
       if (detail.type === "board-updated" && boardId) {
         void (async () => {
-          if (operationId) {
-            const pendingIds = cliPendingImageIdsRef.current.get(operationId);
-            cliPendingImageIdsRef.current.delete(operationId);
-            if (pendingIds) {
-              const pendingIdSet = new Set(pendingIds);
-              setImages((current) => current.filter((image) => !pendingIdSet.has(image.id)));
-            }
-          }
-          // A delayed autosave contains the pre-CLI in-memory canvas. Letting it run
-          // after appendNodes would overwrite the external result with that stale snapshot.
-          if (activeBoardRef.current?.id === boardId) boardSaveCoordinator.discardPending();
-          const saveInFlight = boardSaveCoordinator.pending;
-          if (saveInFlight) await saveInFlight;
-          const movedNodeId = typeof detail.movedNodeId === "string" ? detail.movedNodeId : undefined;
-          const movedX = typeof detail.x === "number" && Number.isFinite(detail.x) ? detail.x : undefined;
-          const movedY = typeof detail.y === "number" && Number.isFinite(detail.y) ? detail.y : undefined;
-          if (
-            saveInFlight
-            && activeBoardRef.current?.id === boardId
-            && movedNodeId
-            && movedX !== undefined
-            && movedY !== undefined
-          ) {
-            await getWorkbenchApi()?.moveBoardImage(boardId, movedNodeId, movedX, movedY);
-          }
+          const pendingIds = operationId ? cliPendingImageIdsRef.current.get(operationId) ?? [] : [];
+          if (operationId) cliPendingImageIdsRef.current.delete(operationId);
           boardDetailCacheRef.current.delete(boardId);
+          await externalBoardSync.update(boardId, pendingIds);
           await refreshBoards();
-          if (activeBoardRef.current?.id === boardId) {
-            await openBoard(boardId, undefined, { forceReload: true, keepLibraryOpen: detail.preserveView === true, suppressLoadingScreen: detail.preserveView === true });
-            // Focus only after the persisted nodes have been loaded. A separate
-            // focus event can arrive before the asynchronous reload finishes.
-            const nodeIds = Array.isArray(detail.nodeIds)
-              ? detail.nodeIds.filter((id): id is string => typeof id === "string") : [];
-            if (nodeIds.length && activeBoardRef.current?.id === boardId) {
-              setSelectionTarget({ ids: nodeIds, nonce: Date.now() });
-            }
-          }
-        })();
+        })().catch(reportWorkbenchError);
         return;
       }
 
       if (detail.type === "generation-finished" && operationId) {
         const error = typeof detail.error === "string" ? detail.error : undefined;
+        const requestedCount = cliActiveTaskCountsRef.current.get(operationId);
+        cliActiveTaskCountsRef.current.delete(operationId);
         const editTargetId = cliPendingEditTargetIdsRef.current.get(operationId);
         cliPendingEditTargetIdsRef.current.delete(operationId);
         if (error) {
@@ -1574,19 +1608,16 @@ export default function App(): React.ReactElement {
             const pendingIdSet = new Set(pendingIds);
             setImages((current) => current.filter((image) => !pendingIdSet.has(image.id)));
           }
-          if (editTargetId) {
-            setImages((current) => current.map((image) => {
-              if (image.id !== editTargetId) return image;
-              const pendingEditCount = Math.max(0, getPendingEditCount(image) - 1);
-              return {
-                ...image,
-                editing: pendingEditCount > 0,
-                pendingEditCount: pendingEditCount || undefined,
-                editingStartedAt: pendingEditCount > 0 ? image.editingStartedAt : undefined
-              };
-            }));
-          }
         }
+        if (editTargetId) {
+          setImages((current) => current.map((image) => {
+            if (image.id !== editTargetId) return image;
+            const pendingEditCount = Math.max(0, getPendingEditCount(image) - (requestedCount ?? 1));
+            return { ...image, editing: pendingEditCount > 0, pendingEditCount: pendingEditCount || undefined,
+              editingStartedAt: pendingEditCount > 0 ? image.editingStartedAt : undefined };
+          }));
+        }
+        if (requestedCount === undefined) return;
         setActiveGenerations((current) => Math.max(0, current - 1));
         setActiveBoardGenerations((current) => current.filter((task) => task.id !== operationId));
         setStatus(error ?? "CLI 图片生成完成。");
@@ -1597,7 +1628,7 @@ export default function App(): React.ReactElement {
     window.addEventListener("iterlay:workspace", onWorkspaceEvent);
     const unsubscribe = getWorkbenchApi()?.onWorkbenchEvent((detail) => onWorkspaceEvent(new CustomEvent("iterlay:workspace", { detail })));
     return () => { unsubscribe?.(); window.removeEventListener("iterlay:workspace", onWorkspaceEvent); };
-  }, [boardSaveCoordinator, flushBoardSave, getWorkbenchApi, openBoard, refreshBoards, refreshHistory, setStatus]);
+  }, [externalBoardSync, flushBoardSave, getWorkbenchApi, openBoard, refreshBoards, refreshHistory, reportWorkbenchError, setStatus]);
 
   // 生成结果可能来自已切走的画板。统一按图片路径定位，编辑版本也能命中所属原图。
   const locateGenerationResult = useCallback(async (boardId: string, imagePaths: string[]): Promise<void> => {
@@ -2224,6 +2255,7 @@ export default function App(): React.ReactElement {
         const additions = plan.additions.nodes.filter((node): node is CanvasPersistedNode => (
           node.type === "canvas"
             || isBoardTextNode(node)
+            || isBoardLinkNode(node)
           || isBoardGenerationNode(node)
           || isBoardVideoNode(node)
           || isBoardVideoGenerationNode(node)
@@ -2467,10 +2499,23 @@ export default function App(): React.ReactElement {
   });
 
   function createWorkflowNode(
-    type: "canvas" | "text" | "generation" | "video-generation" | "comic-setting" | "comic-character" | "comic-segment-script",
+    type: "canvas" | "text" | "note" | "link" | "generation" | "video-generation" | "comic-setting" | "comic-character" | "comic-segment-script",
     position: CanvasDropPoint,
     initial?: {
       text?: string;
+      title?: string;
+      url?: string;
+      description?: string;
+      viewMode?: "card" | "preview";
+      cardWidth?: number;
+      previewWidth?: number;
+      previewHeight?: number;
+      backgroundColor?: string;
+      presentation?: BoardTextNode["presentation"];
+      textStyle?: BoardTextNode["textStyle"];
+      displayWidth?: number;
+      displayHeight?: number;
+      heightMode?: "auto" | "manual";
       code?: string;
       framework?: "html" | "react" | "vue";
       prompt?: string;
@@ -2492,8 +2537,10 @@ export default function App(): React.ReactElement {
     const videoProvider = videoProviders.find((provider) => provider.id === activeVideoProviderId) ?? videoProviders[0];
     const node: CanvasPersistedNode = type === "canvas"
       ? { ...base, type: "canvas", title: "Canvas", framework: initial?.framework ?? "html", code: initial?.code ?? CANVAS_STARTERS[initial?.framework ?? "html"] }
-      : type === "text"
-      ? { ...base, type: "text", title: "文本", text: initial?.text ?? "" }
+      : type === "link"
+      ? { ...base, type: "link", title: initial?.title ?? "", url: initial?.url ?? "", description: initial?.description ?? "", viewMode: initial?.viewMode, cardWidth: initial?.cardWidth, previewWidth: initial?.previewWidth, previewHeight: initial?.previewHeight, displayWidth: initial?.displayWidth ?? 360, displayHeight: initial?.displayHeight ?? 216 }
+      : type === "text" || type === "note"
+      ? { ...base, type: "text", title: initial?.title ?? (type === "note" ? "便签" : "文本"), text: initial?.text ?? "", presentation: type === "note" ? "note" : initial?.presentation ?? "plain", textStyle: initial?.textStyle, backgroundColor: initial?.backgroundColor, heightMode: initial?.heightMode ?? "auto", displayWidth: initial?.displayWidth ?? 320, displayHeight: initial?.displayHeight ?? (type === "note" ? 220 : 48) }
       : type === "generation" ? {
           ...base,
           type: "generation",
@@ -2543,6 +2590,9 @@ export default function App(): React.ReactElement {
     });
     if (isComicDramaNode(node)) {
       setComicDramaSnapshot((current) => current ? { ...current, nodes: [...current.nodes, node] } : current);
+    }
+    if ((node.type === "text" && (node.presentation === "plain" || node.presentation === "note") && !initial?.text) || node.type === "link") {
+      setSelectionTarget({ ids: [node.id], nonce: Date.now() });
     }
     if (initial?.focusOnCreate) {
       setFocusTarget((current) => ({ key: node.id, nonce: (current?.nonce ?? 0) + 1 }));
@@ -3172,6 +3222,7 @@ export default function App(): React.ReactElement {
           ...image,
           activeVersion: index,
           path: version.path,
+          original: version.original,
           dataUrl: version.dataUrl,
           jobId: version.jobId,
           width: version.width ?? image.width,
@@ -3188,8 +3239,8 @@ export default function App(): React.ReactElement {
   ): void => {
     const source = imagesRef.current.find((image) => image.id === imageId);
     if (!source) return;
-    const movedVersion=versionIndex===undefined?undefined:(source.versions??[{path:source.path,jobId:source.jobId}])[versionIndex];
-    if (versionSeparationMode!=="copy" && hasDeliveryReferencesToMovedVersions(activeBoardRef.current?.deliveryRecipes,imageId,movedVersion?[{imagePath:movedVersion.path,jobId:movedVersion.jobId}]:undefined)) {
+    const movedVersion=versionIndex===undefined?undefined:(source.versions??[{path:source.path,jobId:source.jobId,original:source.original}])[versionIndex];
+    if (versionSeparationMode!=="copy" && hasDeliveryReferencesToMovedVersions(activeBoardRef.current?.deliveryRecipes,imageId,movedVersion?[{imagePath:movedVersion.path,jobId:movedVersion.jobId,original:movedVersion.original}]:undefined)) {
       toast.warning(translateSourceText("该版本已用于交付配方，请使用复制分离，或先调整配方源版本。"));
       return;
     }
@@ -3404,6 +3455,7 @@ export default function App(): React.ReactElement {
 
   const openLibrary = useCallback((initialTab?: LibraryInitialTab): void => {
     setLibraryInitialTab(initialTab);
+    setLibraryNavigationNonce((value) => value + 1);
     setLibraryOpen(true);
   }, []);
 
@@ -4374,7 +4426,9 @@ export default function App(): React.ReactElement {
       if (!api) return;
       const shared = await api.readOnlineShareImport(link.source);
       const importedReferences = await Promise.all(shared.referenceUrls.map(async (referenceUrl, index) => {
-        const imported = await api.importImageUrl(referenceUrl);
+        const imported = referenceUrl.startsWith("data:image/")
+          ? await api.importUploadedImage(referenceUrl)
+          : await api.importImageUrl(referenceUrl);
         const dataUrl = await api.readAssetDataUrl(imported.path);
         const payload = dataUrlToReferencePayload(dataUrl, `参考图片 ${index + 1}`, "reference");
         if (!payload) throw new Error("参考图片格式无效。");
@@ -4713,6 +4767,28 @@ export default function App(): React.ReactElement {
     [reportWorkbenchError, setDownloadDirectory, setStatus]
   );
 
+  const updateImageBackground = useCallback((ids: string[], value: string | undefined): void => {
+    const backgroundColor = normalizeCanvasColor(value, true);
+    const selected = new Set(ids);
+    const updated = imagesRef.current.map(image => selected.has(image.id) ? { ...image, backgroundColor } : image);
+    imagesRef.current = updated;
+    setImages(updated);
+    scheduleBoardSave();
+  }, [scheduleBoardSave]);
+
+  const saveImageWithBackground = useCallback(async (image: GeneratedImage): Promise<void> => {
+    if (!image.path || !image.backgroundColor || image.backgroundColor === "transparent") return;
+    try {
+      const api = getImageWorkbenchApi();
+      const source = await api.readAssetDataUrl(image.path);
+      const result = await addImageBackground(source, image.backgroundColor, { width: image.width, height: image.height });
+      const name = image.path.split(/[\\/]/u).at(-1)?.replace(/\.[^.]+$/u, "") || "image";
+      const saved = await api.saveImageDataUrl(result.dataUrl, `${name}-background.${result.extension}`);
+      if (saved.directory) setDownloadDirectory(saved.directory);
+      if (saved.ok) iterlayToast.exported({ title: translateSourceText("带底色图片已下载"), path: saved.path });
+    } catch (error) { reportWorkbenchError(error); }
+  }, [reportWorkbenchError, setDownloadDirectory]);
+
   const saveVideo = useCallback(async (video: GeneratedVideo): Promise<void> => {
     if (!video.path) return;
     try {
@@ -5036,22 +5112,29 @@ export default function App(): React.ReactElement {
     [getWorkbenchApi, reportWorkbenchError, saveImagesAsZip, setStatus, sliceTargetId]
   );
 
-  async function saveAgentEditRequest(draft: AgentEditDraft): Promise<void> {
-    const api = getImageWorkbenchApi();
+  const [continuationAgent, setContinuationAgent] = useState("Codex");
+  const [agentContinuing, setAgentContinuing] = useState(false);
+  const agentContinuingRef = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    void getImageWorkbenchApi().getSettings().then(settings => {
+      if (!cancelled) setContinuationAgent(settings.defaultCodingAgent === "claude-code" ? "Claude Code" : "Codex");
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [settingsOpen]);
+
+  async function continueInAgent(): Promise<void> {
+    if (agentContinuingRef.current) return;
     const boardId = activeBoardRef.current?.id;
-    const target = imagesRef.current.find(image=>image.id===editTargetId);
-    if (!boardId || !target) throw new Error("请先明确选中一张要修改的图片。");
-    const versions = target.versions?.length ? target.versions : [{path:target.path,jobId:target.jobId,dataUrl:target.dataUrl}];
-    const source = versions[draft.sourceVersionIndex];
-    if (!source?.path || !source.jobId) throw new Error("源版本不可用，请重新选择。");
-    await persistBoard();
-    const referencePaths: string[] = [];
-    for (const reference of draft.referenceImages??[]) referencePaths.push((await api.importUploadedImage(reference.dataUrl)).path);
-    const saved = await api.createModificationRequest({boardId,nodeId:target.id,sourcePath:source.path,sourceVersionId:source.jobId,
-      instruction:draft.instruction,regions:draft.regions,annotationDataUrl:draft.annotationDataUrl,maskDataUrl:draft.maskDataUrl,constraints:draft.constraints,referencePaths});
-    toast.success(saved.status==="ready" ? "修改意见已保存，等待 Agent 接手；未执行生成" : "标注已保存，请补充修改要求后再交给 Agent");
-    setAdvancedEditOpen(false);
-    setModificationRequestsOpen(true);
+    if (!boardId) return;
+    agentContinuingRef.current = true;
+    setAgentContinuing(true);
+    try {
+      await persistBoard();
+      const result = await getImageWorkbenchApi().handoffToAgent({ boardId, nodeIds: selectedCanvasNodeIds });
+      toast.success(translateSourceText(result.delivery === "draft" ? "已打开 Codex 草稿，发送后继续。" : "已打开 Claude Code，可继续当前画板。"));
+    } catch (error) { reportWorkbenchError(error); }
+    finally { agentContinuingRef.current = false; setAgentContinuing(false); }
   }
 
   async function openImageDelivery(initialRecipe?:ImageDeliveryRecipe): Promise<void> {
@@ -5310,6 +5393,7 @@ export default function App(): React.ReactElement {
       /> : null}
       <MemoizedCanvasBoard
         key={activeBoard?.id ?? "empty"}
+        showCanvasTools={!editTarget}
         pluginLauncherRef={activeBoard && activeBoard.kind !== "comic-drama" ? setPluginToolbarTarget : undefined}
         images={images}
         workflowNodes={workflowNodes}
@@ -5374,6 +5458,8 @@ export default function App(): React.ReactElement {
         onDeleteComment={deleteComment}
         onRequestDelete={requestDeleteImages}
         onSave={saveImage}
+        onUpdateImageBackground={updateImageBackground}
+        onSaveWithBackground={saveImageWithBackground}
         onQuickShareImage={ONLINE_SHARING_AVAILABLE && onlineImageSharingEnabled ? shareCanvasImages : undefined}
         onRemoveBackground={saveImageWithoutBackground}
         onUseReference={toggleImageReference}
@@ -5404,6 +5490,7 @@ export default function App(): React.ReactElement {
           !wechatExportRequest &&
           !quickImageShareImages &&
           !shortcutHelpOpen &&
+          !commandPaletteOpen &&
           !referralInviteOpen &&
           deleteTargetIds === null &&
           workflowDeleteTargetIds === null
@@ -5470,7 +5557,7 @@ export default function App(): React.ReactElement {
       <Suspense fallback={<StartupLoading />}>
       <CanvasRoot>
         {/* 进入全屏画廊时让画板退到背景；只动透明度，避免缩放 React Flow 触发额外栅格化。 */}
-        <OverlayInteractionProvider value={!libraryOpen && !galleryOpen && !settingsOpen}>
+        <OverlayInteractionProvider value={!libraryOpen && !galleryOpen && !settingsOpen && !commandPaletteOpen}>
         <motion.div
           data-canvas-workspace=""
           inert={libraryOpen || galleryOpen || settingsOpen ? true : undefined}
@@ -5514,6 +5601,7 @@ export default function App(): React.ReactElement {
           boards={topLevelBoards}
           openingBoardId={openingBoardId}
           onOpenLibrary={() => openLibrary()}
+          onOpenCommandPalette={openCommandPalette}
           onOpenBoard={(id) => void openBoard(id)}
           onPrefetchBoard={prefetchBoard}
           onCreateBoard={() => void createBoardAndOpen()}
@@ -5524,7 +5612,9 @@ export default function App(): React.ReactElement {
           onBatchDownload={() => {
             void saveImagesAsZip(imagesRef.current.filter((image) => !image.pending));
           }}
-          onOpenModificationRequests={()=>setModificationRequestsOpen(true)}
+          onContinueInAgent={() => void continueInAgent()}
+          agentName={continuationAgent}
+          agentBusy={agentContinuing}
           onOpenImageDelivery={()=>void openImageDelivery()}
           onExportBoard={() => {
             if (activeBoardRef.current) void exportBoardById(activeBoardRef.current.id);
@@ -5539,7 +5629,7 @@ export default function App(): React.ReactElement {
             setImageDetailsTargetId(null);
           }}
           galleryAvailable={galleryAvailable}
-          galleryShortcutEnabled={!galleryOpen && !settingsOpen && !editTargetId && !libraryOpen}
+          galleryShortcutEnabled={!galleryOpen && !settingsOpen && !editTargetId && !libraryOpen && !commandPaletteOpen}
           onOpenGallery={openGallery}
           onToggleComment={() => {
             setCommentOpen((value) => !value);
@@ -5692,16 +5782,12 @@ export default function App(): React.ReactElement {
                       const index = deliveryNodeIndex(job, node);
                       const output = result.images[index];
                       if (!output || output.path === node.imagePath) continue;
-                      const dimensions = result.job.outputMetadata?.[index];
-                      const version = { path: output.path, dataUrl: output.dataUrl, jobId: job.id, width: dimensions?.width, height: dimensions?.height };
-                      await api.appendBoardNodeVersions(job.boardId, node.id, [{ imagePath: output.path, jobId: job.id, width: version.width, height: version.height }]);
+                      await api.appendBoardNodeVersions(job.boardId, node.id, deliveryBoardVersions(result.job, index) ?? [{
+                        imagePath: output.path, jobId: job.id, width: result.job.outputMetadata?.[index]?.width, height: result.job.outputMetadata?.[index]?.height
+                      }]);
                       boardDetailCacheRef.current.delete(job.boardId);
-                      if (activeBoardRef.current?.id === job.boardId) setImages((current) => current.map((image) => {
-                        if (image.id !== node.id || image.path !== node.imagePath) return image;
-                        const versions = [...(image.versions ?? [{ path: image.path, dataUrl: image.dataUrl, jobId: image.jobId, width: image.width, height: image.height }]), version];
-                        return { ...image, ...version, versions, activeVersion: versions.length - 1 };
-                      }));
                     }
+                    await externalBoardSync.update(job.boardId);
                   }
                   await refreshHistory();
                   if (result.job.delivery?.status === "failed") toast.error(translateSourceText("原图已保留，请调整交付规格后重试。"));
@@ -5775,13 +5861,11 @@ export default function App(): React.ReactElement {
               onInterpretRelaxFlow={(request, onDelta) => interpretRelaxFlow(request, undefined, onDelta)}
               onRefineRelaxFlow={(request, interpretation, instruction, onDelta) => interpretRelaxFlow(request, { interpretation, instruction }, onDelta)}
               onGenerateRelaxFlow={generateRelaxFlow}
-              onSaveAgentRequest={saveAgentEditRequest}
               onBack={() => setAdvancedEditOpen(false)}
               onClose={exitEditSession}
             />
           </Suspense>
         ) : null}
-        {modificationRequestsOpen ? <Suspense fallback={null}><ModificationRequestsDialog open={modificationRequestsOpen} onOpenChange={setModificationRequestsOpen} boardId={activeBoard?.id??""} onFocus={(nodeId)=>setFocusTarget(current=>({key:nodeId,nonce:(current?.nonce??0)+1}))} /></Suspense> : null}
         {imageDeliveryBoard ? <Suspense fallback={null}><ImageDeliveryDialog open={imageDeliveryOpen} onOpenChange={setImageDeliveryOpen} board={imageDeliveryBoard} initialRecipe={initialImageDeliveryRecipe} onBoardChanged={applyDeliveryBoard} api={{
           setFinalVersion:input=>getImageWorkbenchApi().setImageFinalVersion(input),
           saveRecipe:input=>getImageWorkbenchApi().saveImageDeliveryRecipe(input),
@@ -5835,6 +5919,7 @@ export default function App(): React.ReactElement {
             !galleryOpen &&
             !settingsOpen &&
             !shortcutHelpOpen &&
+            !commandPaletteOpen &&
             !sliceTargetId &&
             !wechatExportRequest &&
             !deleteTargetIds &&
@@ -6027,6 +6112,8 @@ export default function App(): React.ReactElement {
                 onLocateOnlineShare={(boardId, nodeIds) => void locateOnlineShare(boardId, nodeIds)}
                 onOpenReferralInvite={() => setReferralInviteOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenCommandPalette={openCommandPalette}
+                initialTabNonce={libraryNavigationNonce}
                 onOpenCliSettings={(section) => {
                   setSettingsEntryPoint(section);
                   setSettingsOpen(true);
@@ -6082,6 +6169,27 @@ export default function App(): React.ReactElement {
       ) : null}
       <MediaToolsDialog open={mediaTools.dialogOpen} state={mediaTools.state} starting={mediaTools.starting} error={mediaTools.error} onConfirm={() => { void mediaTools.confirmInstall(); }} onCancel={mediaTools.cancel} />
 
+      <WorkbenchCommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        enabled={!startupLoading && !boardLoading && !openingBoardId && !activeTour && !editTargetId && !editorVideoSequence && !galleryOpen}
+        boards={topLevelBoards}
+        activeBoardId={activeBoard?.id}
+        canvasActive={Boolean(activeBoard && !libraryOpen && activeBoard.kind !== "comic-drama")}
+        historyOpen={historyOpen}
+        onOpenBoard={(id) => { void openBoard(id); }}
+        onPrefetchBoard={prefetchBoard}
+        onOpenLibrary={openLibrary}
+        onCreateBoard={() => { void createBoardAndOpen(); }}
+        onImportBoard={() => { void importBoardFromDialog(); }}
+        onExportBoard={() => { if (activeBoard) void exportBoardById(activeBoard.id); }}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenModels={openModelManagement}
+        onOpenCodingAgent={() => { setSettingsEntryPoint("coding-agent"); setSettingsOpen(true); }}
+        onToggleHistory={() => { setHistoryOpen((value) => !value); setCommentOpen(false); setImageDetailsTargetId(null); }}
+        onOpenImageTrash={() => setImageTrashOpen(true)}
+        onOpenShortcuts={() => setShortcutHelpOpen(true)}
+      />
       {!libraryOpen ? <PiTemplateAgentStatus /> : null}
 
       {templateExtractionSource ? (

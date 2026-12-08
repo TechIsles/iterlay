@@ -166,6 +166,26 @@ afterEach(async () => {
 });
 
 describe("canvas selection actions", () => {
+  it("复制便签和链接时保留标题、样式、尺寸及资料内容", async () => {
+    nodes = [
+      { id: "note", type: "noteNode", position: { x: 0, y: 0 }, width: 380, height: 340, data: { text: "说明", title: "备注", presentation: "note", backgroundColor: "#eee8de", textStyle: { fontSize: 20 }, heightMode: "manual" } },
+      { id: "link", type: "linkNode", position: { x: 400, y: 0 }, width: 420, height: 216, data: { url: "https://example.com/", title: "资料", description: "说明", viewMode: "preview", cardWidth: 360, previewWidth: 420, previewHeight: 560 } }
+    ];
+    await render();
+    await act(async () => latest?.duplicateNodes(nodes));
+    expect(workflowActions.createNode).toHaveBeenNthCalledWith(1, "text", { x: 24, y: 24 }, expect.objectContaining({ title: "备注", presentation: "note", backgroundColor: "#eee8de", heightMode: "manual", displayWidth: 380, displayHeight: 340, textStyle: { fontSize: 20 } }));
+    expect(workflowActions.createNode).toHaveBeenNthCalledWith(2, "link", { x: 424, y: 24 }, { url: "https://example.com/", title: "资料", description: "说明", viewMode: "preview", cardWidth: 360, previewWidth: 420, previewHeight: 560, displayWidth: 420, displayHeight: 216 });
+    expect(recordCanvasChange).toHaveBeenCalledOnce();
+  });
+
+  it("便签和链接通过现有工作流删除入口移除", async () => {
+    nodes = [{ id: "note", type: "noteNode", position: { x: 0, y: 0 }, data: { text: "备注" } }, { id: "link", type: "linkNode", position: { x: 400, y: 0 }, data: { url: "https://example.com/" } }];
+    await render();
+    await act(async () => latest?.deleteNodes(nodes));
+    expect(workflowActions.deleteNodes).toHaveBeenCalledWith(["note", "link"]);
+    expect(recordCanvasChange).toHaveBeenCalledOnce();
+  });
+
   it("duplicates supported nodes and only recreates workflow edges with both endpoints duplicated", async () => {
     const artwork = imageNode(image("image"), 10);
     const pending = imageNode(image("pending", { pending: true }), 20);
@@ -189,7 +209,7 @@ describe("canvas selection actions", () => {
         position: { x: 34, y: 24 }
       })
     ], "duplicate");
-    expect(workflowActions.createNode).toHaveBeenNthCalledWith(1, "text", { x: 124, y: 24 }, { text: "text" });
+    expect(workflowActions.createNode).toHaveBeenNthCalledWith(1, "text", { x: 124, y: 24 }, { text: "text", presentation: "card", textStyle: undefined, displayWidth: 320, displayHeight: 272 });
     expect(workflowActions.createNode).toHaveBeenNthCalledWith(
       2,
       "generation",

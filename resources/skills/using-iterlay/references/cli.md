@@ -4,6 +4,8 @@ Use installed `iterlay help` and `iterlay tools list --json` for the exact CLI c
 
 All examples below omit context flags. Append the chosen `--standalone`, `--app-path` and/or `--user-data-path` consistently, or retain an explicitly selected `ITERLAY_USER_DATA_PATH`. Do not execute a reference example against a different workspace.
 
+For continuous edits, the current board, exact-size/local-format delivery and recovery, read only the relevant section of [workflows.md](workflows.md). Reuse this session's confirmed provider/model; repeat discovery when the context or configuration changes, not before every iteration.
+
 ## Discovery and configuration
 
 ```sh
@@ -67,6 +69,8 @@ The raw edit returns a task to wait for and preserves the target node's version 
 
 Use `--output-format png|jpeg|webp|svg|gif` only when the selected model/provider advertises it. `--out` names the destination; a filename extension does not select output encoding. GIF uses `--size 512x512` with `--frames` and `--frame-duration-ms`; inspect model support first. SVG cannot be supplied directly as a reference image. Do not change models or submit an extra generation just to obtain a different encoding without authorization.
 
+For a final PNG/JPEG/WebP file or exact pixels, prefer local `--delivery-format` / `--delivery-size` with the appropriate `--fit`. Existing originals can be delivered with `image deliver --job <data.job.id>`; this does not call a model. Check `status.data.imageDeliveryVersion === 1` first and follow [the local delivery workflow](workflows.md#格式与精确尺寸). Native output requests and SVG/GIF verification follow [the format workflow](workflows.md#svg--gif-实测验证).
+
 File imports (`--reference`, edit `--input`, `assets import --input`) accept non-empty supported image/video files up to 20 MiB each, preserving original bytes. The CLI does not auto-compress. Decoded media has its own budget separate from prompt text. Oversize errors name the file and byte limit; use an appropriately sized source. Only App mode can offer an App import route. Provider limits may be lower; updating CLI cannot fix an older backend's import validation.
 
 Images succeed as `succeeded`; videos as `completed`. `failed` and `cancelled` are unsuccessful; `unknown` or interrupted requests need remote/history verification before a new submission. `tasks get` is inspection; `tasks wait --out` also writes exports. Export failure does not invalidate a completed generation: re-export the original task. `stop_video_polling` affects local polling only and does not stop remote billing.
@@ -75,12 +79,15 @@ Images succeed as `succeeded`; videos as `completed`. `failed` and `cancelled` a
 
 ```sh
 iterlay boards list --json
+iterlay boards active --json
 iterlay boards show <board-id> --json
 iterlay boards create --name "Project assets" --json
 iterlay call get_board_layout --input '{"boardId":"<board-id>"}' --json
 iterlay call arrange_images --input '{"boardId":"<board-id>","nodeIds":["<a>","<b>"],"mode":"grid"}' --json
 iterlay assets import --input ./reference.png --board <board-id> --json
 ```
+
+`boards active` reads the current/last-opened board, not a selected image; it may return null. Use it when the user says “current board”, then pin the returned ID. The default generation board is a separate preference. Older clients may require `call get_active_board` if their bundled schema and backend support it.
 
 Raw calls expose the bundled workbench catalogue, including layout, image versions, recoverable trash, media operations and video remix/extend. Validate IDs against the current workspace and use exact schemas. Convenience commands cover only some board operations; do not invent `boards delete` or other subcommands from a raw operation name. Use file imports instead of passing media base64 through the conversation.
 
@@ -113,3 +120,7 @@ Generate with `image generate --template <id> --prompt <run-content>` without mo
 5. Wait for the returned task. Complete `finish_modification_request` with the request ID, claimToken, actual succeeded `job.id` and managed output paths. The backend verifies the matching edit and appends results once to the original node. Record errors through the same finish operation; never fabricate success or blindly retry an uncertain paid outcome.
 
 For ordinary JSON, use shell-safe argument arrays when available. Claim credentials must not appear in user-facing output, temporary examples, exported files or logs.
+
+## Concurrent App and Agent work
+
+Keep the active board, selection, draft and viewport intact as described in [SKILL.md](../SKILL.md#生成与交付的底线). For stable request IDs and recovery, see [workflows.md](workflows.md#中断与失败恢复).

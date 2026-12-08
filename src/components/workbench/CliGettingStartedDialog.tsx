@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { AlertCircle, ArrowUpRight, Check, CheckCircle2, ChevronRight, CodeXml, Copy, Download, FolderOpen, Info, LayoutGrid, Loader2, RefreshCw, Terminal } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Check, CheckCircle2, ChevronLeft, ChevronRight, CodeXml, Copy, Download, FolderOpen, Info, LayoutGrid, Loader2, RefreshCw, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +13,8 @@ import type { BoardSummary } from "@shared/types";
 import "./cli-getting-started.css";
 
 type StarterAgent = "codex" | "claude-code";
+type AgentStep = 1 | 2 | 3;
+const AGENT_STEPS = ["选择助手", "新开会话", "发送任务"] as const;
 interface Environment {
   status: CodingAgentIntegrationStatus;
   boards: BoardSummary[];
@@ -30,10 +32,10 @@ interface CliGettingStartedDialogProps {
   returnFocusRef: RefObject<HTMLButtonElement | null>;
 }
 
-function GuideStep({ number, title, children }: { number: number; title: string; children: ReactNode }): React.ReactElement {
+function GuideStep({ number, title, children, headingRef }: { number: number; title: string; children: ReactNode; headingRef?: RefObject<HTMLHeadingElement | null> }): React.ReactElement {
   return <section className="cli-guide-step">
     <span className="cli-guide-number" aria-hidden="true">{number}</span>
-    <div className="cli-guide-step-body"><h3>{title}</h3>{children}</div>
+    <div className="cli-guide-step-body"><h3 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h3>{children}</div>
   </section>;
 }
 
@@ -61,6 +63,7 @@ export function CliGettingStartedDialog({ open, onOpenChange, onOpenSettings, on
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<StarterAgent | null>(null);
+  const [agentStep, setAgentStep] = useState<AgentStep>(1);
   const [task, setTask] = useState<"check" | "create">("check");
   const [showPrompt, setShowPrompt] = useState(false);
   const [showCommands, setShowCommands] = useState(false);
@@ -68,6 +71,11 @@ export function CliGettingStartedDialog({ open, onOpenChange, onOpenSettings, on
   const mounted = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (open) setAgentStep(1);
+  }, [open]);
 
   useEffect(() => {
     mounted.current = true;
@@ -161,6 +169,15 @@ export function CliGettingStartedDialog({ open, onOpenChange, onOpenSettings, on
     scrollRef.current?.scrollTo?.({ top: 0 });
   }
 
+  function changeAgentStep(step: AgentStep): void {
+    setAgentStep(step);
+    setNotice(null);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo?.({ top: 0 });
+      stepHeadingRef.current?.focus({ preventScroll: true });
+    });
+  }
+
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="cli-guide flex w-[calc(100%-2rem)] max-w-[720px] flex-col gap-0 overflow-hidden border-0 p-0"
       overlayClassName="bg-black/25 dark:bg-black/55" onCloseAutoFocus={(event) => { event.preventDefault(); if (!handoff.current) returnFocusRef.current?.focus(); }}>
@@ -206,27 +223,45 @@ export function CliGettingStartedDialog({ open, onOpenChange, onOpenSettings, on
             </GuideStep>
           </Tabs.Content>
           <Tabs.Content value="agent" className="cli-guide-panel">
-            <GuideStep number={1} title={uiText("选择你的编程助手")}>
-              <p>{uiText("安装 using-iterlay Skill，让助手知道如何调用 CLI。")}</p>
-              <div className="cli-guide-agents" role="group" aria-label={uiText("选择 Coding Agent")}>
-                {(["codex", "claude-code"] as const).map((id) => <button type="button" key={id} disabled={Boolean(busy)} aria-pressed={agent === id} onClick={() => { setSelectedAgent(id); setShowPrompt(false); }}>
-                  {id === "codex" ? <Terminal aria-hidden="true" /> : <CodeXml aria-hidden="true" />}<span>{id === "codex" ? "Codex" : "Claude Code"}</span><span className="cli-guide-radio" aria-hidden="true" />
-                </button>)}
-              </div>
-              <div className="cli-guide-install-row"><span data-ready={skillReady}>{loading ? <Loader2 className="animate-spin" /> : skillReady ? <CheckCircle2 /> : <Info />}{uiText(loading ? "正在检测 Skill…" : skillReady ? "Skill 已安装" : "Skill 待安装")}</span>
-                <Button type="button" variant={skillReady ? "ghost" : "outline"} className={skillReady ? "cli-guide-link" : undefined} size="sm" disabled={loading || !environment || Boolean(busy)} onClick={() => void install(agent)}>{busy === agent ? <Loader2 className="animate-spin" /> : null}{uiText(busy === agent ? "正在安装…" : client?.legacyConfigured ? "迁移并安装" : skillReady ? "重新安装" : "安装 Skill")}</Button>
-              </div>
-              {client && !client.detected ? <p className="cli-guide-hint">{uiText("暂未检测到此 Agent，也可以先安装 Skill。")}</p> : null}
-            </GuideStep>
-            <GuideStep number={2} title={uiText("新开一个 Agent 会话")}><p>{uiText("安装后新开会话，助手才能加载 Skill。已打开的会话可能还未加载。")}</p></GuideStep>
-            <GuideStep number={3} title={uiText("把第一项任务交给它")}>
-              <div className="cli-guide-task-options" role="group" aria-label={uiText("选择入门任务")}><button type="button" aria-pressed={task === "check"} onClick={() => setTask("check")}>{uiText("检查准备情况")}</button><button type="button" aria-pressed={task === "create"} onClick={() => setTask("create")}>{uiText("生成第一张图")}</button></div>
-              <div className="cli-guide-prompt"><code>{agent === "codex" ? "$using-iterlay" : "/using-iterlay"}</code>
-                <p>{uiText(task === "check" ? "检查 Iterlay 是否可连接、图片服务是否已配置，告诉我还需要做什么。先不生成图片。" : "帮我生成一张 FIELD 音箱网站主图。先说明模型、张数与费用，等我确认后再生成。")}</p>
-                <div className="cli-guide-prompt-actions"><Button type="button" size="sm" onClick={() => void copy(prompt, taskKey)}>{copied === taskKey ? <Check /> : <Copy />}{uiText(copied === taskKey ? "已复制" : task === "check" ? "复制检查任务" : "复制生成任务")}</Button><span>{uiText(task === "check" ? "只读检查，不调用模型。" : "确认模型与费用后再生成。")}</span></div>
-                <details open={showPrompt} onToggle={(event) => setShowPrompt(event.currentTarget.open)}><summary>{uiText("查看完整任务")}</summary><pre>{prompt}</pre></details>
-              </div><p className="cli-guide-hint">{uiText("复制后粘贴到 {{ui:0}} 的新会话中发送。", [agentName])}</p>
-            </GuideStep>
+            <ol className="cli-guide-progress" aria-label={uiText("配置进度")}>
+              {AGENT_STEPS.map((label, index) => (
+                <li key={label} aria-current={agentStep === index + 1 ? "step" : undefined} data-complete={agentStep > index + 1}>
+                  <span className="cli-guide-progress-number" aria-hidden="true">{agentStep > index + 1 ? <Check /> : index + 1}</span>
+                  <span>{uiText(label)}</span>
+                </li>
+              ))}
+            </ol>
+            <div key={agentStep} className="cli-guide-agent-stage">
+              {agentStep === 1 ? <GuideStep number={1} title={uiText("选择你的编程助手")} headingRef={stepHeadingRef}>
+                <p>{uiText("安装 using-iterlay Skill，让助手知道如何调用 CLI。")}</p>
+                <div className="cli-guide-agents" role="group" aria-label={uiText("选择 Coding Agent")}>
+                  {(["codex", "claude-code"] as const).map((id) => <button type="button" key={id} disabled={Boolean(busy)} aria-pressed={agent === id} onClick={() => { setSelectedAgent(id); setShowPrompt(false); }}>
+                    {id === "codex" ? <Terminal aria-hidden="true" /> : <CodeXml aria-hidden="true" />}<span>{id === "codex" ? "Codex" : "Claude Code"}</span><span className="cli-guide-radio" aria-hidden="true" />
+                  </button>)}
+                </div>
+                <div className="cli-guide-install-row"><span data-ready={skillReady}>{loading ? <Loader2 className="animate-spin" /> : skillReady ? <CheckCircle2 /> : <Info />}{uiText(loading ? "正在检测 Skill…" : skillReady ? "Skill 已安装" : "Skill 待安装")}</span>
+                  <Button type="button" variant={skillReady ? "ghost" : "outline"} className={skillReady ? "cli-guide-link" : undefined} size="sm" disabled={loading || !environment || Boolean(busy)} onClick={() => void install(agent)}>{busy === agent ? <Loader2 className="animate-spin" /> : null}{uiText(busy === agent ? "正在安装…" : client?.legacyConfigured ? "迁移并安装" : skillReady ? "重新安装" : "安装 Skill")}</Button>
+                </div>
+                {client && !client.detected ? <p className="cli-guide-hint">{uiText("暂未检测到此 Agent，也可以先安装 Skill。")}</p> : null}
+                {!loading && !skillReady ? <p className="cli-guide-hint">{uiText("安装 Skill 后，点击下一步。")}</p> : null}
+              </GuideStep> : agentStep === 2 ? (
+                <GuideStep number={2} title={uiText("新开一个 Agent 会话")} headingRef={stepHeadingRef}>
+                  <p>{uiText("安装后新开会话，助手才能加载 Skill。已打开的会话可能还未加载。")}</p>
+                  <div className="cli-guide-session">
+                    {agent === "codex" ? <Terminal aria-hidden="true" /> : <CodeXml aria-hidden="true" />}
+                    <div><strong>{agentName}</strong><p>{uiText("打开 {{ui:0}}，新建一个会话，再继续下一步。", [agentName])}</p></div>
+                  </div>
+                  <p className="cli-guide-hint">{uiText("下一步复制任务，粘贴到这个新会话中发送。")}</p>
+                </GuideStep>
+              ) : <GuideStep number={3} title={uiText("把第一项任务交给它")} headingRef={stepHeadingRef}>
+                <div className="cli-guide-task-options" role="group" aria-label={uiText("选择入门任务")}><button type="button" aria-pressed={task === "check"} onClick={() => setTask("check")}>{uiText("检查准备情况")}</button><button type="button" aria-pressed={task === "create"} onClick={() => setTask("create")}>{uiText("生成第一张图")}</button></div>
+                <div className="cli-guide-prompt"><code>{agent === "codex" ? "$using-iterlay" : "/using-iterlay"}</code>
+                  <p>{uiText(task === "check" ? "检查 Iterlay 是否可连接、图片服务是否已配置，告诉我还需要做什么。先不生成图片。" : "帮我生成一张 FIELD 音箱网站主图。先说明模型、张数与费用，等我确认后再生成。")}</p>
+                  <div className="cli-guide-prompt-actions"><Button type="button" size="sm" onClick={() => void copy(prompt, taskKey)}>{copied === taskKey ? <Check /> : <Copy />}{uiText(copied === taskKey ? "已复制" : task === "check" ? "复制检查任务" : "复制生成任务")}</Button><span>{uiText(task === "check" ? "只读检查，不调用模型。" : "确认模型与费用后再生成。")}</span></div>
+                  <details open={showPrompt} onToggle={(event) => setShowPrompt(event.currentTarget.open)}><summary>{uiText("查看完整任务")}</summary><pre>{prompt}</pre></details>
+                </div><p className="cli-guide-hint">{uiText("复制后粘贴到 {{ui:0}} 的新会话中发送。", [agentName])}</p>
+              </GuideStep>}
+            </div>
           </Tabs.Content>
           <details className="cli-guide-more" open={showCommands} onToggle={(event) => setShowCommands(event.currentTarget.open)}>
             <summary>{uiText("更多命令与使用说明")}<ChevronRight /></summary><div>
@@ -241,7 +276,21 @@ export function CliGettingStartedDialog({ open, onOpenChange, onOpenSettings, on
       </Tabs.Root>
       {error ? <div className="cli-guide-feedback" role="alert"><AlertCircle /><p>{error}</p><Button type="button" variant="ghost" size="sm" disabled={loading || Boolean(busy)} onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{uiText("重新检测")}</Button></div> : notice ? <div className="cli-guide-feedback" role="status"><CheckCircle2 /><p>{notice}</p></div> : null}
       <span className="sr-only" role="status" aria-live="polite">{copied ? uiText("已复制") : ""}</span>
-      <footer className="cli-guide-footer"><div><Button type="button" variant="ghost" className="cli-guide-link" onClick={() => { setShowCommands(true); requestAnimationFrame(() => scrollRef.current?.querySelector(".cli-guide-more")?.scrollIntoView({ block: "nearest", behavior: "instant" })); }}>{uiText("使用指南")}<ArrowUpRight /></Button><Button type="button" variant="ghost" className="cli-guide-link" onClick={() => openSettings("coding-agent")}>{uiText("高级设置")}</Button></div><Button type="button" size="sm" onClick={() => onOpenChange(false)}>{uiText("知道了")}</Button></footer>
+      <footer className="cli-guide-footer">
+        <div className="cli-guide-footer-links"><Button type="button" variant="ghost" className="cli-guide-link" onClick={() => { setShowCommands(true); requestAnimationFrame(() => scrollRef.current?.querySelector(".cli-guide-more")?.scrollIntoView({ block: "nearest", behavior: "instant" })); }}>{uiText("使用指南")}<ArrowUpRight /></Button><Button type="button" variant="ghost" className="cli-guide-link" onClick={() => openSettings("coding-agent")}>{uiText("高级设置")}</Button></div>
+        <div className="cli-guide-step-actions">
+          {tab === "agent" && agentStep > 1 ? <Button type="button" variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => changeAgentStep((agentStep - 1) as AgentStep)}><ChevronLeft />{uiText("上一步")}</Button> : null}
+          <Button
+            type="button"
+            size="sm"
+            disabled={tab === "agent" && agentStep < 3 && (Boolean(busy) || loading || !environment || !skillReady)}
+            onClick={() => tab === "agent" && agentStep < 3 ? changeAgentStep((agentStep + 1) as AgentStep) : onOpenChange(false)}
+          >
+            {uiText(tab !== "agent" ? "知道了" : agentStep === 3 ? "完成" : "下一步")}
+            {tab === "agent" && agentStep < 3 ? <ChevronRight /> : null}
+          </Button>
+        </div>
+      </footer>
     </DialogContent>
   </Dialog>;
 }

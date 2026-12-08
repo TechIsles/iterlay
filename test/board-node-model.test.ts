@@ -22,6 +22,20 @@ describe("board node model", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("读取旧交付双版本时按任务归组且不改写原始文件", async () => {
+    const old = new BoardStore(dir);
+    const board = await old.createBoard("旧交付画板");
+    await old.saveBoard({ id: board.id, nodes: [{ id: "legacy-delivery", imagePath: "delivered.png", jobId: "delivery-job", source: "generated", x: 0, y: 0,
+      versions: [{ imagePath: "raw.png", jobId: "delivery-job" }, { imagePath: "delivered.png", jobId: "delivery-job" }], activeVersion: 1 }] });
+    const file = path.join(dir, "boards", `${board.id}.json`);
+    const before = await readFile(file, "utf8");
+    const store = new BoardStore(dir, undefined, async () => ({ id: "delivery-job", originalImagePaths: ["raw.png"], outputImagePaths: ["delivered.png"] } as import("../shared/types").GenerationJob));
+    const loaded = await store.getBoard(board.id);
+    expect(loaded?.nodes[0]).toMatchObject({ imagePath: "delivered.png", original: { imagePath: "raw.png" } });
+    expect((loaded?.nodes[0] as import("../shared/types").BoardNodeSnapshot).versions).toBeUndefined();
+    expect(await readFile(file, "utf8")).toBe(before);
+  });
+
   it("normalizes legacy image nodes and visual connections", () => {
     const image = normalizeBoardNode({
       id: "legacy-image",

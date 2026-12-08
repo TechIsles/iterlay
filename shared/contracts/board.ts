@@ -1,3 +1,6 @@
+import { normalizeCanvasColor, normalizeCanvasTextStyle, type CanvasTextStyle } from "../canvas-appearance.js";
+export type { CanvasTextStyle } from "../canvas-appearance.js";
+
 import {
   normalizeComicDramaEntryNode,
   normalizeComicDramaNode,
@@ -31,12 +34,14 @@ export interface BoardViewport {
   zoom: number;
 }
 
-/** 节点的一个编辑版本（v1 为原图）。 */
+/** 节点的一个创作版本（模型原图另存于 original）。 */
 export interface BoardNodeVersion {
   imagePath: string;
   jobId: string;
   width?: number;
   height?: number;
+  /** 同一创作版本的模型原图；交付编码不另计为创作迭代。 */
+  original?: { imagePath: string; width?: number; height?: number };
 }
 
 /** 所有画板节点共享的可持久化布局信息。 */
@@ -65,11 +70,14 @@ export interface BoardNodeSnapshot extends BoardNodeBase {
   source: ImageSource;
   width?: number;
   height?: number;
+  original?: BoardNodeVersion["original"];
   /** 编辑版本链（含原图）；无编辑历史时省略。 */
   versions?: BoardNodeVersion[];
   activeVersion?: number;
   /** 用户选定的交付最终稿；独立于当前预览版本，失效时不得自动降级。 */
   finalVersion?: ImageVersionIdentity;
+  /** 节点底色；省略沿用旧版主题底色，transparent 为明确透明。 */
+  backgroundColor?: string;
   /** 切图派生关系；普通生成/上传节点省略。 */
   derivation?: ImageDerivation;
 }
@@ -82,7 +90,26 @@ export interface BoardImageNode extends BoardNodeSnapshot {
 export interface BoardTextNode extends BoardNodeBase {
   type: "text";
   text: string;
+  /** 旧节点缺省为卡片，新建普通文字使用 plain。 */
+  presentation?: "plain" | "card" | "note";
+  backgroundColor?: string;
+  textStyle?: CanvasTextStyle;
   heightMode?: "auto" | "manual";
+}
+
+/** 手动填写的参考链接；正文不自动进入生成上下文。 */
+export interface BoardLinkNode extends BoardNodeBase {
+  type: "link";
+  url: string;
+  description?: string;
+  viewMode?: "card" | "preview";
+  cardWidth?: number;
+  previewWidth?: number;
+  previewHeight?: number;
+}
+
+export function isBoardLinkNode(node: BoardNode): node is BoardLinkNode {
+  return node.type === "link";
 }
 
 export const CANVAS_EDITOR_FLUSH_EVENT = "iterlay:canvas-editor:flush";
@@ -173,6 +200,7 @@ export interface BoardGenerationNode extends BoardNodeBase {
 export type BoardNode =
   | BoardNodeSnapshot
   | BoardTextNode
+  | BoardLinkNode
   | BoardCanvasNode
   | BoardGenerationNode
   | BoardVideoNode
@@ -186,6 +214,7 @@ export type UnpositionedBoardNode =
   | Omit<BoardNodeSnapshot, "x" | "y">
   | Omit<BoardCanvasNode, "x" | "y">
   | Omit<BoardTextNode, "x" | "y">
+  | Omit<BoardLinkNode, "x" | "y">
   | Omit<BoardGenerationNode, "x" | "y">
   | Omit<BoardVideoNode, "x" | "y">
   | Omit<BoardVideoGenerationNode, "x" | "y">
@@ -233,7 +262,14 @@ export function normalizeBoardNode(value: unknown): BoardNode | null {
   }
   if (node.type === "text") {
     if (typeof node.text !== "string") return null;
-    return { ...node, type: "text", text: node.text } as BoardTextNode;
+    return { ...node, type: "text", text: node.text, presentation: node.presentation === "plain" || node.presentation === "note" ? node.presentation : undefined, backgroundColor: normalizeCanvasColor(node.backgroundColor, true), textStyle: normalizeCanvasTextStyle(node.textStyle) } as BoardTextNode;
+  }
+  if (node.type === "link") {
+    if (typeof node.url !== "string" || node.url.length > 2048 || (node.title !== undefined && (typeof node.title !== "string" || node.title.length > 200)) || (node.description !== undefined && (typeof node.description !== "string" || node.description.length > 1000))) return null;
+    if (node.viewMode !== undefined && node.viewMode !== "card" && node.viewMode !== "preview") return null;
+    const validSize = (value: unknown, min: number, max: number) => value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= min && value <= max);
+    if (!validSize(node.cardWidth, 240, 1200) || !validSize(node.previewWidth, 360, 1600) || !validSize(node.previewHeight, 320, 1200)) return null;
+    return { ...node, type: "link" } as BoardLinkNode;
   }
   if (node.type === "generation") return { ...node, type: "generation" } as BoardGenerationNode;
   if (node.type === "video-generation") return { ...node, type: "video-generation" } as BoardVideoGenerationNode;
@@ -244,7 +280,7 @@ export function normalizeBoardNode(value: unknown): BoardNode | null {
   }
   if (node.type !== undefined && node.type !== "image") return null;
   if (typeof node.imagePath !== "string" || typeof node.jobId !== "string" || typeof node.source !== "string") return null;
-  return { ...node, type: "image" } as BoardImageNode;
+  return { ...node, type: "image", backgroundColor: normalizeCanvasColor(node.backgroundColor, true) } as BoardImageNode;
 }
 
 export type BoardConnectionRoutingMode = "auto" | "manual";

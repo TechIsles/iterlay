@@ -79,6 +79,9 @@ export function useAssistantPanelLayout({ boardId, assistantSurface, assistantOp
   const [assistantDockSide, setAssistantDockSide] = useState<AssistantDockSide | null>(null);
 
   const [assistantDockCollapsed, setAssistantDockCollapsed] = useState(false);
+  const [editingAssistantFloating, setEditingAssistantFloating] = useState(false);
+
+  useLayoutEffect(() => { setEditingAssistantFloating(false); }, [boardId, assistantSurface]);
 
   const [assistantDockPreview, setAssistantDockPreview] = useState<{
     side: AssistantDockSide;
@@ -139,7 +142,7 @@ export function useAssistantPanelLayout({ boardId, assistantSurface, assistantOp
   }, [boardId, assistantSurface]);
 
   useEffect(() => {
-    if (!assistantOpen) return;
+    if (!assistantOpen || assistantSurface === "canvas-edit") return;
 
     function clampToViewport(): void {
       const panel = assistantPanelRef.current;
@@ -189,6 +192,7 @@ export function useAssistantPanelLayout({ boardId, assistantSurface, assistantOp
     };
   }, [
     assistantDockSide,
+    assistantSurface,
     assistantOpen,
     assistantSize,
     rightRailOpen,
@@ -218,7 +222,24 @@ export function useAssistantPanelLayout({ boardId, assistantSurface, assistantOp
     void onAssistantDockLayoutChange?.(layout);
   }, [assistantDockPreference, rightRailOpen, onAssistantDockLayoutChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // 图片编辑临时使用右侧栏，不改写普通画板的停靠偏好。
+    if (assistantSurface === "canvas-edit") {
+      const dockForEditing = (): void => {
+        const side = !editingAssistantFloating && window.innerWidth >= ASSISTANT_DOCK_MIN_VIEWPORT_WIDTH && !rightRailOpen
+          ? "right" : null;
+        setAssistantDockSide(side);
+        setAssistantDockCollapsed(false);
+        setAssistantOffset({ x: 0, y: 0 });
+        void onAssistantDockLayoutChange?.(side ? {
+          side,
+          width: resolveAssistantDockWidth(assistantDockPreference?.width ?? assistantSize?.width, window.innerWidth)
+        } : null);
+      };
+      dockForEditing();
+      window.addEventListener("resize", dockForEditing);
+      return () => window.removeEventListener("resize", dockForEditing);
+    }
     // A saved dock position must never open the conversation on entry.
     if (assistantAvailable && assistantOpen) restoreAssistantDockPreference();
     else {
@@ -226,7 +247,14 @@ export function useAssistantPanelLayout({ boardId, assistantSurface, assistantOp
       setAssistantDockCollapsed(false);
       void onAssistantDockLayoutChange?.(null);
     }
-  }, [assistantAvailable, assistantOpen, restoreAssistantDockPreference, onAssistantDockLayoutChange]);
+  }, [assistantSurface, editingAssistantFloating, assistantDockPreference, assistantSize, rightRailOpen, assistantAvailable, assistantOpen, restoreAssistantDockPreference, onAssistantDockLayoutChange]);
+
+  function setEditingAssistantPresentation(floating: boolean): void {
+    setEditingAssistantFloating(floating);
+    setFusionAnchor(null);
+    setAssistantOffset({ x: 0, y: 0 });
+    setAssistantDockCollapsed(false);
+  }
 
   function startAssistantDrag(event: React.PointerEvent<HTMLElement>): void {
     if (event.button !== 0 || event.isPrimary === false || assistantDragRef.current ||
@@ -622,6 +650,8 @@ export function useAssistantPanelLayout({ boardId, assistantSurface, assistantOp
     assistantDockSide,
     setAssistantDockSide,
     assistantDockCollapsed,
+    editingAssistantFloating,
+    setEditingAssistantPresentation,
     setAssistantDockCollapsed,
     assistantDockPreview,
     assistantDragging,

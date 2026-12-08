@@ -40,6 +40,8 @@ describe("canvas node registry", () => {
       "codeCanvasNode",
       "imageNode",
       "textNode",
+      "noteNode",
+      "linkNode",
       "generationNode",
       "videoNode",
       "videoGenerationNode",
@@ -91,7 +93,7 @@ describe("canvas node registry", () => {
     expect(canvasPortsCompatible("generationNode", "source-right", "generationNode", "target-left")).toBe(false);
     expect(canvasPortsCompatible("pluginNode", "source-right", "generationNode", "target-left")).toBe(false);
     expect(canvasPortsCompatible(undefined, undefined, "generationNode", "target-left")).toBe(false);
-    expect(compatibleCanvasTargetTypes("textNode", "source-right")).toEqual(["textNode", "generationNode", "videoGenerationNode", "comicSettingNode", "comicCharacterNode", "comicSegmentNode"]);
+    expect(compatibleCanvasTargetTypes("textNode", "source-right")).toEqual(["textNode", "noteNode", "generationNode", "videoGenerationNode", "comicSettingNode", "comicCharacterNode", "comicSegmentNode"]);
     expect(compatibleCanvasTargetTypes("generationNode", "source-right")).toEqual([]);
     expect(canvasPortsCompatible("imageNode", "source-right", "videoGenerationNode", "target-start-frame")).toBe(true);
     expect(canvasPortsCompatible("textNode", "source-right", "videoGenerationNode", "target-reference")).toBe(true);

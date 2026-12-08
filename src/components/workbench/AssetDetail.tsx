@@ -122,7 +122,7 @@ export function AssetDetail({
   // ---------- 卡片 → 大图 FLIP 进场 ----------
   // object-contain 的最终显示矩形可由容器尺寸 + 宽高比精确预测，无需等大图加载；
   // 过渡层用列表已加载的缩略图飞行，落位后与真图交叉淡化。
-  const imageAreaRef = useRef<HTMLDivElement>(null);
+  const imageAreaRef = useRef<HTMLButtonElement>(null);
   const flipInitRef = useRef(false);
   const [flip, setFlip] = useState<{ from: EnterOriginRect; to: EnterOriginRect } | null>(null);
   const [flipLanded, setFlipLanded] = useState(false);
@@ -441,9 +441,12 @@ export function AssetDetail({
       <div className="flex min-h-0 flex-1">
         {/* Left: main image + version timeline */}
         <div className="flex min-w-0 flex-1 flex-col bg-muted/20">
-          <div
+          <button
+            type="button"
             ref={imageAreaRef}
-            className="group relative flex min-h-0 flex-1 cursor-pointer items-center justify-center bg-black/10 p-8 dark:bg-black/40"
+            aria-label={uiText("放大预览素材")}
+            aria-haspopup="dialog"
+            className="group relative flex min-h-0 flex-1 cursor-zoom-in items-center justify-center bg-black/10 p-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:bg-black/40"
             onClick={() => setLightboxSrc(currentDataUrl)}
           >
             <motion.img
@@ -499,13 +502,13 @@ export function AssetDetail({
             )}
             <span className="pointer-events-none absolute bottom-10 right-10 rounded-md bg-background px-2 py-1 text-[11px] text-muted-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100 motion-reduce:transition-none">
               {uiText("点击放大")}</span>
-          </div>
+          </button>
 
           {/* Version timeline */}
           {hasVersions && (
             <motion.div {...sectionReveal} className="shrink-0 border-t border-border/70 px-6 py-3">
               <div className="flex items-center gap-3">
-                <div className="flex flex-1 items-center justify-center gap-2 overflow-x-auto">
+                <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
                   {versions.map((version, index) => {
                     const active = index === activeVersionIdx;
                     return (
@@ -513,6 +516,7 @@ export function AssetDetail({
                         <button
                           type="button"
                           onClick={() => setActiveVersionIdx(index)}
+                          aria-pressed={active}
                           title={index === 0 ? uiText("原图") : uiText("版本 {{ui:0}}", [index + 1])}
                           className={cn(
                             "relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted transition-[opacity,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -543,7 +547,7 @@ export function AssetDetail({
                               toast.error(translateSourceText("导出失败"));
                             }
                           }}
-                          className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover:opacity-100"
+                          className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
                           aria-label={uiText("下载版本 {{ui:0}}", [index + 1])}
                         >
                           <Download className="h-3 w-3" />
@@ -560,6 +564,7 @@ export function AssetDetail({
                         variant={compareMode ? "default" : "outline"}
                         size="sm"
                         className="h-8 gap-1.5 px-2.5 text-xs"
+                        aria-pressed={compareMode}
                         onClick={() => setCompareMode((v) => !v)}
                       >
                         <GitCompareArrows className="h-3.5 w-3.5" />
@@ -928,7 +933,7 @@ function ReferenceThumb({
             toast.error(translateSourceText("导出失败"));
           }
         }}
-        className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover:opacity-100"
+        className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
         aria-label={uiText("下载引用图")}
       >
         <Download className="h-3 w-3" />
@@ -941,7 +946,7 @@ function ReferenceThumb({
             e.stopPropagation();
             onOpenSource();
           }}
-          className="absolute -bottom-1 -right-1 rounded bg-background/90 px-1 py-0.5 text-[9px] font-medium text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover:opacity-100"
+          className="absolute -bottom-1 -right-1 rounded bg-background/90 px-1 py-0.5 text-[9px] font-medium text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
         >
           {uiText("来源")}</button>
       )}

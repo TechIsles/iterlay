@@ -11,6 +11,7 @@ import { VideoTaskStore } from "../../electron/storage/video-task-store.js";
 import { SceneMediaStore } from "../../electron/storage/scene-media-store.js";
 import { ModificationRequestStore } from "../../electron/storage/modification-request-store.js";
 import { ModificationRequests } from "../../electron/application/modification-requests.js";
+import { registerAgentWorkflowCommands } from "../../electron/agent-workflow-commands.js";
 import { AssetCatalog } from "../../electron/application/asset-catalog.js";
 import { registerBoardCommands } from "../../electron/board-commands.js";
 import { registerVideoCommands } from "../../electron/video/video-commands.js";
@@ -36,15 +37,16 @@ export async function createNodeWorkbench(userDataPath: string) {
   const directory = path.join(userDataPath, "workspace");
   const settings = new SettingsStore(directory, await workspaceCipher(userDataPath));
   const assets = new AssetStore(directory);
-  const boards = new BoardStore(directory, (file) => readImageDimensions(file, async () => null));
-  const trash = new BoardImageTrashStore(directory);
   const history = new HistoryStore(directory);
+  const boards = new BoardStore(directory, (file) => readImageDimensions(file, async () => null), async (id) => await history.getJob(id) ?? undefined);
+  const trash = new BoardImageTrashStore(directory);
   const videoTasks = new VideoTaskStore(directory);
   const templates = new TemplateStore(path.join(userDataPath, "templates.json"));
   const modifications = new ModificationRequests(new ModificationRequestStore(userDataPath), boards, assets, history);
   await history.failInterruptedJobs();
   const handlers = new Map<string, Parameters<CommandRegistrar>[1]>();
   const register: CommandRegistrar = (channel, handler) => { handlers.set(channel, handler); };
+  registerAgentWorkflowCommands(directory, boards, assets, register, undefined, false);
   const video = registerVideoCommands({ settings, assets, boards, videoTasks, videoService: new VideoGenerationService() }, register);
   registerBoardCommands({
     assets, boards, boardImageTrash: trash, settings, videoIpc: video, videoTasks,

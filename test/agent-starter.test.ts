@@ -88,7 +88,8 @@ describe("public FIELD starter", () => {
         expect(create).toContain("--n 1");
         expect(create).toContain("--request-id");
         expect(create).toContain("./public/iterlay-starter/hero.png");
-        expect(create).toMatch(language === "zh" ? /确认之前不要提交生成/ : /Wait for my confirmation/);
+        expect(create).not.toMatch(language === "zh" ? /确认之前不要提交生成/ : /Wait for my confirmation/);
+        expect(create).toContain(language === "zh" ? "不再询问是否开始" : "Do not ask again whether to start");
         expect(deliver).toContain("iterlay assets export");
         expect(deliver).not.toContain("iterlay image generate");
         expect(deliver).not.toContain("iterlay boards import");

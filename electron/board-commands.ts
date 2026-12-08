@@ -58,7 +58,8 @@ export function registerBoardCommands({
     for (const node of board.nodes) {
       if (isBoardImageNode(node)) {
         paths.add(node.imagePath);
-        for (const version of node.versions ?? []) paths.add(version.imagePath);
+        if (node.original) paths.add(node.original.imagePath);
+        for (const version of node.versions ?? []) { paths.add(version.imagePath); if (version.original) paths.add(version.original.imagePath); }
       } else if (isBoardVideoNode(node)) {
         paths.add(node.videoPath);
         if (node.posterPath) paths.add(node.posterPath);
@@ -114,6 +115,7 @@ export function registerBoardCommands({
       try {
         if (!readableByPath.get(node.imagePath)) continue;
         images[node.imagePath] ||= assets.toAssetUrl(node.imagePath);
+        if (node.original && readableByPath.get(node.original.imagePath)) images[node.original.imagePath] ||= assets.toAssetUrl(node.original.imagePath);
         readableNodes.push(node);
       } catch {
         // 资产文件丢失：跳过该节点，画板其余内容照常打开。
@@ -122,6 +124,7 @@ export function registerBoardCommands({
       // 版本链的图片也一并附上（个别版本文件丢失不影响节点本身）。
       for (const version of node.versions ?? []) {
         try {
+          if (version.original && readableByPath.get(version.original.imagePath)) images[version.original.imagePath] ||= assets.toAssetUrl(version.original.imagePath);
           if (readableByPath.get(version.imagePath)) {
             images[version.imagePath] ||= assets.toAssetUrl(version.imagePath);
           }

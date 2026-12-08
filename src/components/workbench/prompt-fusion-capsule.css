@@ -1,0 +1,117 @@
+.prompt-fusion-capsule {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: max-content;
+  max-width: 100%;
+  height: var(--fusion-capsule-height, 36px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.prompt-fusion:has(> .prompt-fusion-capsule) { transition: none; }
+.prompt-fusion[data-fusion-sizing] > .prompt-fusion-composer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin-top: 0;
+}
+.prompt-fusion[data-fusion-sizing="collapse"] > :is(.prompt-fusion-composer, .prompt-fusion-conversation) {
+  left: 50%;
+  right: auto;
+  width: var(--fusion-exit-width);
+  transform: translateX(-50%);
+}
+.prompt-fusion[data-fusion-sizing="collapse"] > .prompt-fusion-composer {
+  padding: var(--fusion-exit-padding);
+}
+.prompt-fusion[data-assistant-dock-side="floating"][data-fusion-capsule="true"] {
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-surface);
+  box-shadow: 0 3px 12px rgb(0 0 0 / .06);
+}
+.prompt-fusion[data-fusion-capsule="true"]::before { display: none; }
+.prompt-fusion[data-fusion-capsule="true"] > :not(.prompt-fusion-capsule) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.prompt-fusion[data-fusion-capsule="true"] > .prompt-fusion-capsule {
+  position: relative;
+  left: auto;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+/* 退出内容随同一个外壳裁切收拢，结束后再切换为胶囊，避免先变成空壳。 */
+.prompt-fusion[data-fusion-sizing="collapse"] > :is(.prompt-fusion-composer, .prompt-fusion-conversation) {
+  opacity: 1;
+}
+.prompt-fusion[data-fusion-sizing="collapse"] > .prompt-fusion-capsule {
+  opacity: 0;
+}
+.prompt-fusion-capsule-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+.prompt-fusion-capsule-open:hover,
+.prompt-fusion-capsule-stop:hover { background: var(--chat-subtle); }
+.prompt-fusion-capsule-open:focus-visible,
+.prompt-fusion-capsule-stop:focus-visible {
+  outline: 2px solid hsl(var(--primary) / .5);
+  outline-offset: -3px;
+}
+.prompt-fusion-capsule-icon {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+  color: var(--chat-secondary);
+}
+.prompt-fusion-capsule .prompt-fusion-capsule-icon svg { width: 16px; height: 16px; }
+.prompt-fusion-capsule-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--chat-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.prompt-fusion-capsule-stop {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  margin-right: 4px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--chat-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.prompt-fusion-capsule-stop svg { width: 12px; height: 12px; fill: currentColor; }
+@media (pointer: coarse) {
+  .prompt-fusion { --fusion-capsule-height: 44px; }
+  .prompt-fusion-capsule-stop { width: 44px; height: 44px; margin-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt-fusion-capsule, .prompt-fusion-capsule *,
+  .prompt-fusion > :is(.prompt-fusion-composer, .prompt-fusion-collapsed, .prompt-fusion-expand-handle) {
+    transition: none;
+  }
+}

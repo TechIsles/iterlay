@@ -15,6 +15,8 @@ import { cn } from "@/lib/utils";
 const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 /** 图片与容器上沿的留白。 */
 const TOP_MARGIN = 24;
+/** 顶部横向操作条及其与图片的间距。 */
+const EDIT_TOOLS_SPACE = 52;
 /** 图片两侧留白（每侧）。 */
 const SIDE_MARGIN = 60;
 /** 图片与底部 Dock 之间至少保留的呼吸空间。 */
@@ -140,6 +142,7 @@ export function EditLightbox({
   const containerRef = useRef<HTMLDivElement>(null);
   const previewFrameRef = useRef<HTMLDivElement>(null);
   const [targetRect, setTargetRect] = useState<Rect | null>(null);
+  const [sideInsets, setSideInsets] = useState({ left: 0, right: 0 });
   const [infoOpen, setInfoOpen] = useState(false);
   const [info, setInfo] = useState<JobPromptInfo | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -207,23 +210,34 @@ export function EditLightbox({
     };
   }, [activeJobId]);
 
-  // 依据容器尺寸和图片比例计算聚焦后的目标矩形；底部预留量按 dock 实测高度动态调整。
+  // 根据输入区的实际位置预留空间：侧栏占宽度，悬浮输入区占底部高度。
   useLayoutEffect(() => {
     function compute(): void {
       const container = containerRef.current;
       if (!container) return;
       const dock = document.querySelector<HTMLElement>("[data-edit-dock]");
-      const dockReserve = dock
-        ? Math.max(0, window.innerHeight - dock.getBoundingClientRect().top)
-        : FALLBACK_DOCK_RESERVE;
+      const containerRect = container.getBoundingClientRect();
+      const dockRect = dock?.getBoundingClientRect();
+      const dockSide = dock?.getAttribute("data-assistant-dock-side");
+      const dockVisible = dock && dockRect && dock.getAttribute("data-assistant-dock-collapsed") !== "true";
+      const sideDock = dockVisible && (dockSide === "left" || dockSide === "right");
+      const leftInset = sideDock && dockSide === "left"
+        ? Math.max(0, Math.min(container.clientWidth, dockRect.right - containerRect.left)) : 0;
+      const rightInset = sideDock && dockSide === "right"
+        ? Math.max(0, Math.min(container.clientWidth, containerRect.right - dockRect.left)) : 0;
+      const dockReserve = sideDock || dock && !dockVisible ? 0 : dockRect
+        ? Math.max(0, containerRect.bottom - dockRect.top) : FALLBACK_DOCK_RESERVE;
+      setSideInsets((current) => current.left === leftInset && current.right === rightInset
+        ? current : { left: leftInset, right: rightInset });
       const topbar = document.querySelector<HTMLElement>("[data-workspace-topbar]");
-      const topbarInset = topbar?.getBoundingClientRect().bottom ?? FALLBACK_TOPBAR_HEIGHT;
-      const availableWidth = Math.max(120, container.clientWidth - SIDE_MARGIN * 2);
+      const topbarInset = Math.max(0, (topbar?.getBoundingClientRect().bottom ?? FALLBACK_TOPBAR_HEIGHT) - containerRect.top);
+      const previewTop = topbarInset + TOP_MARGIN + EDIT_TOOLS_SPACE;
+      const previewWidth = container.clientWidth - leftInset - rightInset;
+      const availableWidth = Math.max(120, previewWidth - SIDE_MARGIN * 2);
       const availableHeight = Math.max(
         120,
         container.clientHeight -
-          topbarInset -
-          TOP_MARGIN -
+          previewTop -
           PREVIEW_DOCK_GAP -
           (showVersionStrip ? VERSION_STRIP_SPACE : 0) -
           dockReserve
@@ -236,8 +250,8 @@ export function EditLightbox({
         width = height * ratio;
       }
       setTargetRect({
-        left: (container.clientWidth - width) / 2,
-        top: topbarInset + TOP_MARGIN + (availableHeight - height) / 2,
+        left: leftInset + (previewWidth - width) / 2,
+        top: previewTop + (availableHeight - height) / 2,
         width,
         height
       });
@@ -245,11 +259,18 @@ export function EditLightbox({
     compute();
     window.addEventListener("resize", compute);
     const dock = document.querySelector<HTMLElement>("[data-edit-dock]");
-    const observer = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => compute()) : null;
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => compute()) : null;
+    if (containerRef.current) observer?.observe(containerRef.current);
     if (dock) observer?.observe(dock);
+    const dockObserver = dock && typeof MutationObserver !== "undefined" ? new MutationObserver(compute) : null;
+    if (dock) dockObserver?.observe(dock, {
+      attributes: true,
+      attributeFilter: ["data-assistant-dock-side", "data-assistant-dock-collapsed"]
+    });
     return () => {
       window.removeEventListener("resize", compute);
       observer?.disconnect();
+      dockObserver?.disconnect();
     };
   }, [currentHeight, currentWidth, showVersionStrip]);
 
@@ -437,7 +458,9 @@ export function EditLightbox({
           <TooltipProvider delayDuration={200}>
             <div
               data-tour="edit-tools"
-              className="absolute left-full top-0 z-20 ml-3 flex flex-col items-center gap-1 rounded-md border border-border bg-background p-1 shadow-md"
+              role="toolbar"
+              aria-label={uiText("图片操作")}
+              className="absolute bottom-full left-1/2 z-20 mb-3 flex -translate-x-1/2 items-center gap-1 rounded-md border border-border bg-background p-1 shadow-md"
             >
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -458,7 +481,7 @@ export function EditLightbox({
                     )}
                   </button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{uiText("下载当前图片")}</TooltipContent>
+                <TooltipContent side="top">{uiText("下载当前图片")}</TooltipContent>
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -480,7 +503,7 @@ export function EditLightbox({
                     <Maximize2 className="h-3.5 w-3.5" />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{uiText("放大预览")}</TooltipContent>
+                <TooltipContent side="top">{uiText("放大预览")}</TooltipContent>
               </Tooltip>
               {versions.length > 1 ? (
                 <Tooltip>
@@ -504,7 +527,7 @@ export function EditLightbox({
                       <GitCompareArrows className="h-3.5 w-3.5" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="right">{compareMode ? uiText("退出版本对比") : uiText("版本对比")}</TooltipContent>
+                  <TooltipContent side="top">{compareMode ? uiText("退出版本对比") : uiText("版本对比")}</TooltipContent>
                 </Tooltip>
               ) : null}
             </div>
@@ -517,6 +540,7 @@ export function EditLightbox({
         {infoMode === "panel" && infoOpen && canShowPromptInfo ? (
           <motion.aside
             className="absolute bottom-4 right-4 top-16 z-10 flex w-[360px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+            style={{ right: sideInsets.right + 16, maxWidth: `calc(100% - ${sideInsets.left + sideInsets.right + 32}px)` }}
             initial={{ opacity: 0, x: 24 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 24 }}
@@ -557,7 +581,7 @@ export function EditLightbox({
       {showVersionStrip && targetRect ? (
         <motion.div
           className="absolute inset-x-0 flex justify-center"
-          style={{ top: targetRect.top + targetRect.height + 12 }}
+          style={{ top: targetRect.top + targetRect.height + 12, left: sideInsets.left, right: sideInsets.right }}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}

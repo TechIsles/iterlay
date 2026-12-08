@@ -4,9 +4,9 @@ import type { ImageDeliveryRecipe, ImageVersionIdentity } from "./image-delivery
 export function hasDeliveryReferencesToMovedVersions(
   recipes: readonly ImageDeliveryRecipe[] | undefined,
   nodeId: string,
-  movedVersions?: readonly ImageVersionIdentity[]
+  movedVersions?: readonly (ImageVersionIdentity & { original?: { imagePath: string } })[]
 ): boolean {
   return (recipes ?? []).some((recipe) => recipe.items.some((item) => item.nodeId === nodeId && (
-    movedVersions === undefined || movedVersions.some((version) => version.imagePath === item.sourceVersion.imagePath && version.jobId === item.sourceVersion.jobId)
+    movedVersions === undefined || movedVersions.some((version) => (version.imagePath === item.sourceVersion.imagePath || version.original?.imagePath === item.sourceVersion.imagePath) && version.jobId === item.sourceVersion.jobId)
   )));
 }

@@ -37,7 +37,7 @@ import type {
   UiMaterialRole
 } from "@shared/types";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ChevronDown, ChevronUp, LayoutTemplate, Library, Loader2, PanelLeft, PanelLeftOpen, PanelRight, PanelRightOpen, RefreshCw, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, LayoutTemplate, Library, Loader2, Minimize2, PanelLeft, PanelLeftOpen, PanelRight, PanelRightOpen, RefreshCw, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { GenerateActionButton } from "./GenerateActionButton";
@@ -450,6 +450,8 @@ export function PromptDock({
     assistantDockSide,
     setAssistantDockSide,
     assistantDockCollapsed,
+    editingAssistantFloating,
+    setEditingAssistantPresentation,
     setAssistantDockCollapsed,
     assistantDockPreview,
     assistantDragging,
@@ -1306,6 +1308,17 @@ export function PromptDock({
     setAssistantMessages((current) => settleCancelledAssistantMessages(current).map((message) => ({
       ...message, toolCalls: settleAssistantToolCalls(message.toolCalls, "cancelled")
     })));
+  }
+
+  function changeEditingAssistantPresentation(floating: boolean): void {
+    syncPromptToParent();
+    setAssistantOpen(false);
+    setEditingAssistantPresentation(floating);
+    window.requestAnimationFrame(() => {
+      assistantPanelRef.current?.querySelector<HTMLElement>(
+        '.prompt-fusion-original textarea, .prompt-fusion-direct-editor [contenteditable="true"]'
+      )?.focus({ preventScroll: true });
+    });
   }
 
   const closeAssistant = useCallback((): void => {
@@ -2230,14 +2243,18 @@ export function PromptDock({
   return (
     <>
       <PromptFusionDock
+        autoCollapseToCapsule
+        activeTaskCount={activeCount}
+        activityLabel={assistantActivity ?? undefined}
+        needsSetup={needsProviderSetup || templateNeedsProviderSetup || uiBriefNeedsProviderSetup}
         assistantEnabled={assistantAvailable}
         assistantModeEnabled={assistantAgentModeEnabled}
         onAssistantModeChange={onAssistantAgentModeEnabledChange}
         panelRef={assistantPanelRef}
-        dockSide={assistantAvailable ? assistantDockSide : null}
+        dockSide={assistantAvailable || editTarget ? assistantDockSide : null}
         collapsed={assistantAvailable && assistantDockCollapsed}
         dragging={assistantDragging}
-        panelStyle={!assistantAvailable ? undefined : assistantDockSide ? { width: assistantDockWidth } : {
+        panelStyle={!assistantAvailable && !editTarget ? undefined : assistantDockSide ? { width: assistantDockWidth } : {
           ...(fusionAnchor ? {
             position: "fixed", left: fusionAnchor.left, bottom: fusionAnchor.bottom, top: "auto", transform: "none",
             maxHeight: assistantOpen && assistantAgentModeEnabled
@@ -2342,6 +2359,16 @@ export function PromptDock({
                   </TooltipProvider>
                 </> : null}
                 <div className="ml-auto flex shrink-0 items-center gap-1">
+                  {!assistantAvailable && assistantDockSide ? (
+                    <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" aria-label={uiText("缩小为悬浮输入框")} title={uiText("缩小为悬浮输入框")} onClick={() => changeEditingAssistantPresentation(true)}>
+                      <Minimize2 className="h-3.5 w-3.5" aria-hidden />
+                    </Button>
+                  ) : null}
+                  {editingAssistantFloating && !assistantDockSide ? (
+                    <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground max-[759px]:hidden" aria-label={uiText("恢复编辑侧栏")} title={uiText("恢复编辑侧栏")} onClick={() => changeEditingAssistantPresentation(false)}>
+                      <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
+                    </Button>
+                  ) : null}
                   <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground" onClick={() => { syncPromptToParent(); onOpenAdvancedEdit(); }}>
                     <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
                     {t("prompt.editBanner.advanced")}
@@ -2434,7 +2461,8 @@ export function PromptDock({
             intentSuggestions={assistantIntentSuggestions.length ? assistantIntentSuggestions : assistantMessages.length === 0 ? [uiText("帮我探索创作方向"), uiText("帮我调整背景与光线"), uiText("帮我整理完整提示词")] : []} intentSuggestionsLoading={assistantIntentSuggestionsLoading}
             history={assistantHistory} historyLoading={assistantHistoryLoading} historyScope={assistantHistoryScope}
             currentConversationId={assistantConversationId} onValueChange={setAssistantValue} onSubmit={submitAssistant} onStop={stopAssistant}
-            onClose={assistantDockSide ? () => collapseDockedAssistant() : undefined}
+            onMinimize={editTarget && assistantDockSide ? () => changeEditingAssistantPresentation(true) : undefined}
+            onClose={!editTarget && assistantDockSide ? () => collapseDockedAssistant() : undefined}
             onIntentSuggestionSelect={selectAssistantIntentSuggestion}
             onRefreshIntentSuggestions={() => void requestAssistantIntentSuggestions("divergent")}
             onInteractionSubmit={submitAssistantInteraction} onInteractionDismiss={dismissAssistantInteraction}

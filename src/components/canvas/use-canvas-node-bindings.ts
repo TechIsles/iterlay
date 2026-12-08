@@ -32,6 +32,7 @@ export type CanvasLayoutNodeCapability = Pick<ImageNodeData, LayoutHandlerKey>;
 export interface CanvasWorkflowNodeCapability {
   onBeforeChange?: NonNullable<TextNodeData["onBeforeChange"]>;
   onTextChange?: NonNullable<TextNodeData["onChange"]>;
+  onTextStyleChange?: NonNullable<TextNodeData["onStyleChange"]>;
   onTextHeightChange?: NonNullable<TextNodeData["onHeightChange"]>;
   onGenerationChange?: NonNullable<GenerationNodeData["onChange"]>;
   onRunGeneration?: NonNullable<GenerationNodeData["onRun"]>;
@@ -53,7 +54,7 @@ export interface CanvasNodeBindingCapabilities {
 export interface CanvasNodeBindingHandlerFacade {
   image: CanvasImageNodeCapability;
   workflow: {
-    text: Pick<TextNodeData, "onBeforeChange" | "onChange" | "onHeightChange">;
+    text: Pick<TextNodeData, "onBeforeChange" | "onChange" | "onHeightChange" | "onStyleChange">;
     generation: Pick<GenerationNodeData, "onBeforeChange" | "onChange" | "onRun" | "onHeightChange">;
   };
   comment: CanvasCommentNodeCapability;
@@ -88,6 +89,7 @@ export function useCanvasNodeBindings(
   const hasDeleteComment = Boolean(commentCapabilities.onDeleteComment);
   const hasBeforeChange = Boolean(workflowCapabilities.onBeforeChange);
   const hasTextChange = Boolean(workflowCapabilities.onTextChange);
+  const hasTextStyleChange = Boolean(workflowCapabilities.onTextStyleChange);
   const hasTextHeightChange = Boolean(workflowCapabilities.onTextHeightChange);
   const hasGenerationChange = Boolean(workflowCapabilities.onGenerationChange);
   const hasRunGeneration = Boolean(workflowCapabilities.onRunGeneration);
@@ -129,6 +131,7 @@ export function useCanvasNodeBindings(
 
   const onBeforeChange = useStableCapabilityCallback(mountedRef, workflowCapabilities.onBeforeChange);
   const onTextChange = useStableCapabilityCallback(mountedRef, workflowCapabilities.onTextChange);
+  const onTextStyleChange = useStableCapabilityCallback(mountedRef, workflowCapabilities.onTextStyleChange);
   const onTextHeightChange = useStableCapabilityCallback(mountedRef, workflowCapabilities.onTextHeightChange);
   const onGenerationChange = useStableCapabilityCallback(mountedRef, workflowCapabilities.onGenerationChange);
   const onRunGeneration = useStableCapabilityCallback(mountedRef, workflowCapabilities.onRunGeneration);
@@ -210,6 +213,7 @@ export function useCanvasNodeBindings(
     text: {
       onBeforeChange: hasBeforeChange ? onBeforeChange : undefined,
       onChange: hasTextChange ? onTextChange : undefined,
+      onStyleChange: hasTextStyleChange ? onTextStyleChange : undefined,
       onHeightChange: hasTextHeightChange ? onTextHeightChange : undefined
     },
     generation: {
@@ -224,12 +228,14 @@ export function useCanvasNodeBindings(
     hasGenerationHeightChange,
     hasRunGeneration,
     hasTextChange,
+    hasTextStyleChange,
     hasTextHeightChange,
     onBeforeChange,
     onGenerationChange,
     onGenerationHeightChange,
     onRunGeneration,
     onTextChange,
+    onTextStyleChange,
     onTextHeightChange
   ]);
 

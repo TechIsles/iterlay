@@ -81,6 +81,7 @@ export function registerSettingsIpc({
       canvasMinimapVisible: payload.canvasMinimapVisible,
       canvasImageToolbarOnHover: payload.canvasImageToolbarOnHover,
       wechatStickerExportEnabled: payload.wechatStickerExportEnabled,
+      onlineSharingApiUrl: payload.onlineSharingApiUrl,
       copyImageFormat: payload.copyImageFormat,
       boardSmartSuggestionsEnabled: payload.boardSmartSuggestionsEnabled,
       boardAssistantEnabled: payload.boardAssistantEnabled,

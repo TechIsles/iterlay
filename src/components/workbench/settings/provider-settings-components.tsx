@@ -1,3 +1,4 @@
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useUiLocale, useUiText } from "@/i18n";
 
 import { Button } from "@/components/ui/button";
@@ -1813,37 +1814,6 @@ export function formatFalPrice(price: FalModelPrice): string {
   return `${currencySymbol}${amount} / ${unit}`;
 }
 
-export function NavItem({
-  icon: Icon,
-  label,
-  active,
-  onClick
-}: {
-  icon: typeof Plug;
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}): React.ReactElement {
-  const uiText = useUiText();
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={uiText(label)}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "settings-nav-item",
-        active
-          ? "settings-nav-item--active"
-          : "text-muted-foreground"
-      )}
-    >
-      <Icon className="h-4 w-4 shrink-0" />
-      <span className="max-[639px]:sr-only">{uiText(label)}</span>
-    </button>
-  );
-}
 
 export function TestStatus({
   bridgeError,
@@ -1921,34 +1891,27 @@ export function ChoiceGrid<T extends string>({
   const uiText = useUiText();
 
   return (
-    <div
+    <RadioGroup
+      loop
+      value={value}
+      onValueChange={(next) => {
+        const option = options.find((item) => item.value === next);
+        if (option) onChange(option.value);
+      }}
+      disabled={disabled}
       className={cn(
         "settings-choice-grid",
         columns === 3 ? "settings-choice-grid--three" : "settings-choice-grid--two"
       )}
-      role="radiogroup"
       aria-label={uiText(ariaLabel)}
       aria-disabled={disabled}
     >
       {options.map((option) => {
         const active = option.value === value;
         return (
-          <button
+          <RadioGroupItem
             key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            disabled={disabled}
-            tabIndex={active ? 0 : -1}
-            onKeyDown={(event) => {
-              const offset = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-              if (!offset) return;
-              event.preventDefault();
-              const nextIndex = (options.indexOf(option) + offset + options.length) % options.length;
-              onChange(options[nextIndex].value);
-              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIndex]?.focus();
-            }}
-            onClick={() => onChange(option.value)}
+            value={option.value}
             className={cn(
               "settings-choice",
               active ? "settings-choice--selected" : "text-muted-foreground",
@@ -1964,10 +1927,10 @@ export function ChoiceGrid<T extends string>({
                 <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
               </span>
             ) : null}
-          </button>
+          </RadioGroupItem>
         );
       })}
-    </div>
+    </RadioGroup>
   );
 }
 

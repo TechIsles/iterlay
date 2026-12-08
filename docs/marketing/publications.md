@@ -307,3 +307,13 @@ X、小红书、Hacker News、Linux.do、开源中国、少数派暂未找到已
 - 来源：`68ed26a44987b68dd2c1051123c2f0c4a5857f04`。
 - 状态：已部署；2026-10-29 的 42 页线上 SEO 检查通过。首次部署后审计因固定的旧页面数量失败，修正后重新部署成功：https://github.com/Davied-H/iterlay/actions/runs/40834280966 。
 - 指标及采集日期：未采集。
+
+### APP-009 · Iterlay v0.1.71
+
+- 发布入口：https://github.com/Davied-H/iterlay/releases/tag/v0.1.71
+- 内容：独立 CLI、图片原图保留与本地导出、SVG/GIF 实测、安装说明与独立 CLI 指南。
+- 日期 / 时区：2026-11-29 18:52:56 / Asia/Shanghai。
+- 发布提交：`99cab3ae64ba74d47c8ed4e7ed4795e2ed5298a4`。
+- 状态：正式发布并设为 Latest。macOS 和 Windows 的 ARM64 与 x64 安装包及 SHA256SUMS.txt 均公开。
+- 核验：桌面与 CLI 检查 `46253931942`、四架构打包 `46253939819`、发布 `46254431867` 均成功。公开校验文件的四项 SHA-256 与 GitHub 附件摘要一致，标签指向发布提交。
+- macOS 安装包未公证。本次未执行桌面安装试运行。

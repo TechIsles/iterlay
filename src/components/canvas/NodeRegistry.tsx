@@ -15,6 +15,7 @@ import {
   type GenerationNodeData
 } from "./GenerationNode";
 import { CodeCanvasNode } from "../code-canvas/CodeCanvasNode";
+import { LinkNode } from "./LinkNode";
 import { TextNode } from "./TextNode";
 import { VideoNode, type GeneratedVideo, type VideoNodeData } from "./VideoNode";
 import { VideoGenerationNode, type VideoGenerationNodeData } from "./VideoGenerationNode";
@@ -284,6 +285,8 @@ const definitions = new Map<string, CanvasNodeDefinition>([
   ["codeCanvasNode", { type: "codeCanvasNode", renderer: CodeCanvasNode, defaultWidth: 680, minWidth: 680, defaultHeight: 500, defaultData: {}, minimapColor: "#64748b", resource: () => null, accepts: [], ports: [], getResource: () => null }],
   [imageNodeDefinition.type, imageNodeDefinition],
   [textNodeDefinition.type, textNodeDefinition],
+  ["noteNode", { ...textNodeDefinition, type: "noteNode", defaultWidth: 320, minWidth: 200, defaultHeight: 220, defaultData: { text: "", title: "便签", presentation: "note" }, minimapColor: "#d8c580" }],
+  ["linkNode", { type: "linkNode", renderer: LinkNode, defaultWidth: 360, minWidth: 240, defaultHeight: 216, defaultData: { url: "", title: "", description: "" }, minimapColor: "#709184", resource: () => null, accepts: [], ports: [], getResource: () => null }],
   [generationNodeDefinition.type, generationNodeDefinition],
   [videoNodeDefinition.type, videoNodeDefinition],
   [videoGenerationNodeDefinition.type, videoGenerationNodeDefinition],

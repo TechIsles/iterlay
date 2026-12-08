@@ -20,6 +20,16 @@ async function render(extra: Partial<AiAssistantProps> = {}) {
 const button = (container: HTMLElement, text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === text || item.getAttribute("aria-label") === text);
 
 describe("canvas assistant with the workbench conversation style", () => {
+  it("offers a minimize action independently of closing the conversation", async () => {
+    const onMinimize = vi.fn();
+    const { container } = await render({ variant: "docked", onMinimize });
+    const minimize = button(container, "缩小为悬浮输入框");
+    expect(minimize).toBeDefined();
+    expect(minimize?.querySelector("svg")).not.toBeNull();
+    expect(button(container, "关闭 AI 助手")).toBeUndefined();
+    await act(async () => minimize!.click());
+    expect(onMinimize).toHaveBeenCalledOnce();
+  });
   it("keeps tool-only rounds compact and does not render empty streaming placeholders", async () => {
     const page = await render({ streaming: true, activityLabel: "正在分析你的需求…", messages: [
       { id: "tools", role: "assistant", content: "", toolCalls: [{ id: "read", name: "read_board", status: "completed" }] },

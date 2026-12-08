@@ -1,11 +1,13 @@
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ONLINE_SHARING_AVAILABLE } from "@shared/sharing-availability";
-import { AiSettingsNavigation, isAiSettingsSection, type AiSettingsSection } from "./settings/AiSettingsNavigation";
-import "./settings/settings-navigation.css";
+import { SharingBackendSettings } from "./settings/SharingBackendSettings";
+import { SettingsNavigation, useSystemSettingsPages, type BoardSettingsPage, type SystemSettingsPage } from "./settings/SettingsNavigation";
+import { Skeleton } from "@/components/ui/skeleton";
 import { SettingsPageHeader } from "./settings/SettingsPrimitives";
 import appIconDefault from "@/assets/app-icon-default.png";
 import appIconMascot from "@/assets/app-icon-mascot.png";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useUiText } from "@/i18n";
 import { AiModelsSettings, type AiModelsSettingsHandle } from "./settings/AiModelsSettings";
@@ -40,12 +42,9 @@ import {
   Eye,
   FolderOpen,
   Languages,
-  LayoutDashboard,
   Loader2,
-  Plug,
   RotateCcw,
   Settings2,
-  Sparkles,
   Trash2
 } from "lucide-react";
 import { useEffect,  useId, useRef, useState } from "react";
@@ -53,7 +52,6 @@ import {
   AppIconChoice,
   ChoiceGrid,
   LANGUAGE_OPTIONS,
-  NavItem,
   readFileAsDataUrl,
   SettingRow,
   SETTINGS_OPTION_SELECTED_CLASS,
@@ -159,12 +157,17 @@ export function ProviderSettingsDialog({
 
   const { t, locale } = useI18n();
   const segmentedControlId = useId();
+  const themePointerOrigin = useRef<{ x: number; y: number } | undefined>(undefined);
   const assistantWidth = useAssistantWidth();
   const updateCenter = useUpdateCenter();
   const [section, setSection] = useState<Section>("board");
-  const boardPages = ["生成与输入", "画板工具", "图片操作", "画布显示与性能", "版本管理"] as const;
-  const [boardPage, setBoardPage] = useState<(typeof boardPages)[number]>("生成与输入");
+  const [boardPage, setBoardPage] = useState<BoardSettingsPage>("生成与输入");
+  const [systemPage, setSystemPage] = useState<SystemSettingsPage>("appearance");
+  const systemPages = useSystemSettingsPages();
   const [memoryStats, setMemoryStats] = useState<AssistantMemoryStats | null>(null);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<"cache" | "memory" | null>(null);
+  const confirmationTrigger = useRef<HTMLButtonElement | null>(null);
   const [clearingMemory, setClearingMemory] = useState(false);
   const [memoryManagerOpen, setMemoryManagerOpen] = useState(false);
   const [directoryDraft, setDirectoryDraft] = useState(downloadDirectory);
@@ -172,6 +175,7 @@ export function ProviderSettingsDialog({
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheClearResult, setCacheClearResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [changingUpdateChannel, setChangingUpdateChannel] = useState(false);
   const [notificationTesting, setNotificationTesting] = useState(false);
   const [notificationTestResult, setNotificationTestResult] = useState<NotificationTestState>(null);
   const [appIcon, setAppIcon] = useState<AppIconPreference>("default");
@@ -190,9 +194,7 @@ export function ProviderSettingsDialog({
   const [assistantSkillError, setAssistantSkillError] = useState<string | null>(null);
   const [contentReady, setContentReady] = useState(false);
   const modelSettingsRef = useRef<AiModelsSettingsHandle>(null);
-  const lastAiSectionRef = useRef<AiSettingsSection>("provider");
-  const aiPanelId = useId();
-  const aiSection = isAiSettingsSection(section);
+  const settingsPanelId = useId();
   const dialogOpenRef = useRef(false);
 
   useEffect(() => {
@@ -222,6 +224,9 @@ export function ProviderSettingsDialog({
     setDirectoryDraft(downloadDirectory);
     setDirectoryError(null);
     setCacheClearResult(null);
+    setMemoryError(null);
+    setMemoryStats(null);
+    setConfirmation(null);
     setNotificationTestResult(null);
     setAppIconError(null);
     if (!bridgeError) {
@@ -340,7 +345,7 @@ export function ProviderSettingsDialog({
     setDirectoryError(null);
     try {
       const result = await getImageWorkbenchApi().setDownloadDirectory(directoryDraft);
-      if (!result.ok || !result.path) return;
+      if (!result.ok || !result.path) throw new Error(uiText("无法保存下载目录。"));
       setDirectoryDraft(result.path);
       onDownloadDirectoryChange(result.path);
     } catch (error) {
@@ -351,11 +356,11 @@ export function ProviderSettingsDialog({
   }
 
   async function clearAppCache(): Promise<void> {
-    if (!window.confirm(t("settings.clearCache.confirm"))) return;
     setClearingCache(true);
     setCacheClearResult(null);
     try {
-      await getImageWorkbenchApi().clearAppCache();
+      const result = await getImageWorkbenchApi().clearAppCache();
+      if (!result.ok) throw new Error(t("settings.clearCache.error"));
       setCacheClearResult({ ok: true, message: t("settings.clearCache.success") });
     } catch (error) {
       setCacheClearResult({ ok: false, message: getWorkbenchErrorMessage(error, t("settings.clearCache.error")) });
@@ -462,38 +467,44 @@ export function ProviderSettingsDialog({
     let api: ReturnType<typeof getImageWorkbenchApi>;
     try {
       api = getImageWorkbenchApi();
-    } catch {
+    } catch (error) {
+      setMemoryError(getWorkbenchErrorMessage(error, uiText("无法读取助手记忆。")));
       return;
     }
     void api.getMemoryStats()
       .then((stats) => {
         if (!cancelled) setMemoryStats(stats);
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (!cancelled) setMemoryError(getWorkbenchErrorMessage(error, uiText("无法读取助手记忆。")));
+      });
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, uiText]);
 
   useEffect(() => {
     if (!open) setMemoryManagerOpen(false);
   }, [open]);
 
   async function clearAssistantMemory(): Promise<void> {
-    if (!window.confirm("清除全部助手记忆？画板、图片、生成历史、评论和助手对话原文不会被删除。")) return;
     setClearingMemory(true);
+    setMemoryError(null);
     try {
-      await getImageWorkbenchApi().clearMemory();
+      const result = await getImageWorkbenchApi().clearMemory();
+      if (!result.ok) throw new Error(uiText("无法清除助手记忆。"));
       setMemoryStats({ eventCount: 0, activeMemoryCount: 0, candidateMemoryCount: 0 });
+    } catch (error) {
+      setMemoryError(getWorkbenchErrorMessage(error, uiText("无法清除助手记忆。")));
     } finally {
       setClearingMemory(false);
     }
   }
 
-  function requestSection(next: Section): void {
-    if (next === section) return;
+  function requestSection(next: Section, activatePage?: () => void): void {
+    if (next === section && !activatePage) return;
     const activate = () => {
-      if (isAiSettingsSection(next)) lastAiSectionRef.current = next;
+      activatePage?.();
       setSection(next);
     };
     if (section === "provider" && modelSettingsRef.current) modelSettingsRef.current.requestLeave(activate);
@@ -506,47 +517,57 @@ export function ProviderSettingsDialog({
 
   const PageContainer = section === "pi-agent" || section === "agent" ? "div" : ScrollArea;
 
+  const pageTitle = {
+    board: uiText(boardPage),
+    provider: uiText("模型与服务"),
+    ai: uiText("创作助手"),
+    "pi-agent": uiText("助手能力"),
+    agent: uiText("Coding Agent"),
+    system: systemPages[systemPage].label
+  }[section];
+
   return (
     <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent
         ref={setDialogPortalContainer}
         onOpenAutoFocus={(event) => {
-          if (event.target instanceof HTMLElement) {
-            event.preventDefault();
-            event.target.focus();
-          }
+          if (!(event.target instanceof HTMLElement)) return;
+          event.preventDefault();
+          const currentPage = event.target.querySelector<HTMLElement>('.settings-navigation [aria-current="page"]');
+          (currentPage ?? event.target).focus();
         }}
         overlayClassName="bg-black/35 data-[state=open]:duration-150 dark:bg-black/65"
         className="workbench-settings-dialog max-w-none gap-0 overflow-hidden border p-0 outline-none data-[state=open]:duration-150 data-[state=open]:zoom-in-95"
         data-section={section}
       >
-        <DialogTitle className="sr-only">{section === "provider" ? uiText("模型与服务") : section === "ai" ? uiText("创作助手") : section === "pi-agent" ? uiText("助手能力") : section === "agent" ? "Coding Agent" : section === "system" ? t("settings.system.title") : uiText(boardPage)}</DialogTitle>
+        <DialogTitle className="sr-only">{t("settings.title")}</DialogTitle>
         <DialogDescription className="sr-only">{t("settings.categories")}</DialogDescription>
         <div className="settings-frame">
-          {/* 左栏：一级分类与当前分类的二级配置页。 */}
           <aside className="settings-sidebar">
-            <div className="settings-sidebar-heading">
-              <Settings2 className="text-foreground" aria-label={t("settings.title")} />
-              <span className="text-foreground">{t("settings.title")}</span>
+            <div className="settings-sidebar-heading" aria-hidden="true">
+              <Settings2 />
+              <span>{t("settings.title")}</span>
             </div>
-            <nav className="settings-navigation" aria-label={t("settings.categories")}>
-              <NavItem icon={LayoutDashboard} label={t("settings.board.title")} active={section === "board"} onClick={() => requestSection("board")} />
-              {section === "board" ? <div className="settings-subnavigation" role="group" aria-label={t("settings.board.title")}>
-                {boardPages.map((page) => <button key={page} type="button" aria-current={boardPage === page ? "page" : undefined} onClick={() => setBoardPage(page)}>{uiText(page)}</button>)}
-              </div> : null}
-              <NavItem icon={Sparkles} label={uiText("AI 设置")} active={aiSection} onClick={() => requestSection(lastAiSectionRef.current)} />
-              {aiSection ? <AiSettingsNavigation value={section} panelId={aiPanelId} onChange={requestSection} /> : null}
-              <NavItem icon={Plug} label={uiText("Coding Agent")} active={section === "agent"} onClick={() => requestSection("agent")} />
-              <NavItem icon={Settings2} label={t("settings.system.title")} active={section === "system"} onClick={() => requestSection("system")} />
-            </nav>
-
-            <div className="flex-1" />
+            <SettingsNavigation
+              section={section}
+              boardPage={boardPage}
+              systemPage={systemPage}
+              panelId={settingsPanelId}
+              onSection={requestSection}
+              onBoardPage={(page) => requestSection("board", () => setBoardPage(page))}
+              onSystemPage={(page) => requestSection("system", () => setSystemPage(page))}
+            />
           </aside>
 
-          {/* 右栏：当前 Provider 配置或其他设置内容。 */}
-          <section className="settings-workspace">
-            <div className="settings-content-panel" id={aiPanelId} role="region" aria-label={aiSection ? uiText(section === "provider" ? "模型与服务" : section === "ai" ? "创作助手" : "助手能力") : section === "board" ? uiText(boardPage) : undefined}>
-            {!contentReady ? null : section === "provider" ? (
+          <section className="settings-workspace" id={settingsPanelId} tabIndex={-1} aria-label={pageTitle} aria-busy={!contentReady}>
+            <div className="settings-content-panel">
+            {!contentReady ? (
+              <div className="settings-loading" aria-hidden="true">
+                <Skeleton className="h-6 w-36" />
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-20 w-full" />
+              </div>
+            ) : section === "provider" ? (
               <AiModelsSettings
                 ref={modelSettingsRef}
                 embedded
@@ -565,10 +586,10 @@ export function ProviderSettingsDialog({
             ) : (
               <>
                 {section !== "pi-agent" && section !== "agent" ? <SettingsPageHeader
-                  title={section === "ai" ? uiText("创作助手") : section === "system" ? t("settings.system.title") : uiText(boardPage)}
-                  description={section === "board" ? undefined : uiText(section === "ai" ? "管理助手的交互方式、编辑建议和本地记忆。" : "管理外观、存储、通知和应用更新。")}
+                  title={pageTitle}
+                  description={section === "ai" ? uiText("管理助手的交互方式、编辑建议和本地记忆。") : undefined}
                 /> : null}
-                <PageContainer key={section === "board" ? boardPage : section} className={cn("min-h-0 flex-1", (section === "pi-agent" || section === "agent") && "flex flex-col overflow-hidden")}>
+                <PageContainer key={section === "board" ? boardPage : section === "system" ? systemPage : section} className={cn("min-h-0 flex-1", (section === "pi-agent" || section === "agent") && "flex flex-col overflow-hidden")}>
                   <div className={cn(
                     "flex w-full flex-col",
                     section === "pi-agent" || section === "agent" ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "settings-page-body"
@@ -616,22 +637,22 @@ export function ProviderSettingsDialog({
                   />
                   ) : section === "system" ? (
                   <>
-                  <SettingsGroup title={t("settings.appearance")}>
+                  {systemPage === "appearance" ? <SettingsGroup title={t("settings.appearance")} hideHeading>
                     <SettingRow
                       stackControlOnNarrow
                       title={t("settings.language.title")}
                       description={<span className="block min-h-10">{t("settings.language.description")}</span>}
                       control={
-                        <div className="settings-segmented-control" role="radiogroup" aria-label={t("settings.language.groupLabel")}>
+                        <RadioGroup className="settings-segmented-control" orientation="horizontal" aria-label={t("settings.language.groupLabel")} value={language} onValueChange={(value) => {
+                          const option = LANGUAGE_OPTIONS.find((item) => item.value === value);
+                          if (option) onLanguageChange(option.value);
+                        }}>
                           {LANGUAGE_OPTIONS.map((option) => {
                             const active = language === option.value;
                             return (
-                              <button
+                              <RadioGroupItem
                                 key={option.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={active}
-                                onClick={() => onLanguageChange(option.value)}
+                                value={option.value}
                                 className={cn(
                                   "relative isolate flex h-8 items-center justify-center whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                   active
@@ -644,10 +665,10 @@ export function ProviderSettingsDialog({
                                   {option.value === "system" ? <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
                                   <span>{t(option.label)}</span>
                                 </span>
-                              </button>
+                              </RadioGroupItem>
                             );
                           })}
-                        </div>
+                        </RadioGroup>
                       }
                     />
                     <SettingRow
@@ -655,16 +676,20 @@ export function ProviderSettingsDialog({
                       title={t("settings.theme.title")}
                       description={t("settings.theme.description")}
                       control={
-                        <div className="settings-segmented-control" role="radiogroup" aria-label={t("settings.theme.groupLabel")}>
+                        <RadioGroup className="settings-segmented-control" orientation="horizontal" aria-label={t("settings.theme.groupLabel")} value={theme} onValueChange={(value) => {
+                          const option = THEME_OPTIONS.find((item) => item.value === value);
+                          if (option) onThemeChange(option.value, themePointerOrigin.current);
+                          themePointerOrigin.current = undefined;
+                        }}>
                           {THEME_OPTIONS.map((option) => {
                             const active = theme === option.value;
                             return (
-                              <button
+                              <RadioGroupItem
                                 key={option.value}
-                                type="button"
-                                role="radio"
-                                aria-checked={active}
-                                onClick={(event) => onThemeChange(option.value, { x: event.clientX, y: event.clientY })}
+                                value={option.value}
+                                onClick={(event) => {
+                                  themePointerOrigin.current = event.detail ? { x: event.clientX, y: event.clientY } : undefined;
+                                }}
                                 className={cn(
                                   "relative isolate flex h-8 items-center rounded-md px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                   active
@@ -677,10 +702,10 @@ export function ProviderSettingsDialog({
                                   <option.icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
                                   <span>{t(option.label)}</span>
                                 </span>
-                              </button>
+                              </RadioGroupItem>
                             );
                           })}
-                        </div>
+                        </RadioGroup>
                       }
                     />
                     <SettingRow
@@ -730,9 +755,10 @@ export function ProviderSettingsDialog({
                       </div>
                       {appIconError ? <p className="text-xs text-destructive">{appIconError}</p> : null}
                     </SettingRow>
-                  </SettingsGroup>
+                  </SettingsGroup> : null}
 
-                  <SettingsGroup title={t("settings.storage")}>
+                  {systemPage === "storage" ? <>
+                  <SettingsGroup title={t("settings.storage")} hideHeading>
                     <SettingRow title={t("settings.downloadDirectory.title")} description={t("settings.downloadDirectory.description")}>
                       <div className="flex gap-2">
                         <Input
@@ -770,7 +796,7 @@ export function ProviderSettingsDialog({
                         >
                           {uiText("应用")}</Button>
                       </div>
-                      {directoryError ? <p className="text-xs text-destructive">{directoryError}</p> : null}
+                      {directoryError ? <p role="alert" className="text-xs text-destructive">{directoryError}</p> : null}
                     </SettingRow>
                     <SettingRow
                       title={t("settings.clearCache.title")}
@@ -781,7 +807,7 @@ export function ProviderSettingsDialog({
                           variant="outline"
                           disabled={Boolean(bridgeError) || clearingCache}
                           className="shrink-0"
-                          onClick={() => void clearAppCache()}
+                          onClick={(event) => { confirmationTrigger.current = event.currentTarget; setConfirmation("cache"); }}
                         >
                           {clearingCache ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                           {clearingCache ? t("settings.clearCache.pending") : t("settings.clearCache.action")}
@@ -789,7 +815,7 @@ export function ProviderSettingsDialog({
                       }
                     >
                       {cacheClearResult ? (
-                        <p className={cn("text-xs", cacheClearResult.ok ? "text-muted-foreground" : "text-destructive")}>
+                        <p role={cacheClearResult.ok ? "status" : "alert"} className={cn("text-xs", cacheClearResult.ok ? "text-muted-foreground" : "text-destructive")}>
                           {cacheClearResult.message}
                         </p>
                       ) : null}
@@ -797,10 +823,11 @@ export function ProviderSettingsDialog({
                   </SettingsGroup>
 
                   {ONLINE_SHARING_AVAILABLE ? <SettingsGroup title={uiText("在线分享")}>
+                    <SharingBackendSettings />
                     <SettingRow
                       interactive
                       title={uiText("快速分享图片")}
-                      description={uiText("允许通过 Manager 建立公网连接并生成图片二维码。分享会持续到手动关闭、到期或退出 APP。")}
+                      description={uiText("优先设备直连，连接失败时使用加密中继。分享持续到手动关闭、到期或退出 App。")}
                       control={
                         <Switch
                           checked={onlineImageSharingEnabled}
@@ -809,14 +836,16 @@ export function ProviderSettingsDialog({
                       }
                     />
                   </SettingsGroup> : null}
+                  </> : null}
 
+                  {systemPage === "notifications" ? <>
                   <SettingsGroup title={uiText("通知")}>
                     <SettingRow
                       stackControlOnNarrow
                       title={uiText("系统通知")}
                       description={uiText("图片生成或编辑完成后发送桌面提醒。")}
                       control={
-                        <div className="flex shrink-0 gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
                             type="button"
                             variant="outline"
@@ -826,7 +855,7 @@ export function ProviderSettingsDialog({
                             {notificationTesting
                               ? <Loader2 className="h-4 w-4 animate-spin" />
                               : <BellRing className="h-4 w-4" />}
-                            {uiText("测试通知")}</Button>
+                            {notificationTesting ? uiText("正在发送测试通知…") : uiText("测试通知")}</Button>
                           <Button
                             type="button"
                             variant="outline"
@@ -838,7 +867,7 @@ export function ProviderSettingsDialog({
                       }
                     >
                       {notificationTestResult ? (
-                        <p className={cn(
+                        <p role={notificationTestResult.ok ? "status" : "alert"} className={cn(
                           "text-xs leading-5",
                           notificationTestResult.ok ? "text-muted-foreground" : "text-destructive"
                         )}>
@@ -856,12 +885,17 @@ export function ProviderSettingsDialog({
                       control={
                         <Switch
                           checked={updateCenter.state?.channel === "beta"}
-                          disabled={Boolean(bridgeError) || !updateCenter.state}
-                          onCheckedChange={(next) => void updateCenter.setChannel(next ? "beta" : "stable")}
+                          disabled={Boolean(bridgeError) || !updateCenter.state || changingUpdateChannel}
+                          aria-busy={changingUpdateChannel}
+                          onCheckedChange={(next) => {
+                            setChangingUpdateChannel(true);
+                            void updateCenter.setChannel(next ? "beta" : "stable").finally(() => setChangingUpdateChannel(false));
+                          }}
                         />
                       }
                     />
                   </SettingsGroup>
+                  </> : null}
                   </>
                   ) : section === "ai" ? (
                   <>
@@ -972,7 +1006,7 @@ export function ProviderSettingsDialog({
                       description={
                         memoryStats
                           ? uiText("{{ui:0}} 条有效记忆 · {{ui:1}} 条来源记录{{ui:2}}", [memoryStats.activeMemoryCount, memoryStats.eventCount, memoryStats.lastOrganizedAt ? uiText(" · 最近整理 {{ui:0}}", [new Date(memoryStats.lastOrganizedAt).toLocaleDateString(locale)]) : ""])
-                          : uiText("正在读取记忆状态…")
+                          : memoryError || bridgeError || uiText("正在读取记忆状态…")
                       }
                       control={
                         <div className="flex items-center gap-2">
@@ -980,7 +1014,7 @@ export function ProviderSettingsDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={clearingMemory}
+                            disabled={clearingMemory || Boolean(bridgeError)}
                             onClick={() => setMemoryManagerOpen(true)}
                           >
                             <Eye className="h-3.5 w-3.5" />
@@ -989,20 +1023,22 @@ export function ProviderSettingsDialog({
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={clearingMemory || !memoryStats || memoryStats.eventCount === 0}
-                            onClick={() => void clearAssistantMemory()}
+                            disabled={clearingMemory || Boolean(bridgeError) || !memoryStats || memoryStats.eventCount === 0}
+                            onClick={(event) => { confirmationTrigger.current = event.currentTarget; setConfirmation("memory"); }}
                           >
                             {clearingMemory ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
                             {uiText("清除")}</Button>
                         </div>
                       }
-                    />
+                    >
+                      {memoryStats && memoryError ? <p role="alert" className="text-xs text-destructive">{memoryError}</p> : null}
+                    </SettingRow>
                   </SettingsGroup>
                   </>
                   ) : (
                   <>
                   {boardPage === "生成与输入" ? (
-                  <SettingsGroup className="settings-group--subpage" title={uiText("生成与输入")}>
+                  <SettingsGroup hideHeading title={uiText("生成与输入")}>
                     <SettingRow title={uiText("生成按钮样式")} description={uiText("选择画板底部主生成按钮的视觉效果。")}>
                       <div className="settings-generate-options" role="radiogroup" aria-label={uiText("生成按钮样式")}>
                         {(
@@ -1064,7 +1100,7 @@ export function ProviderSettingsDialog({
                   ) : null}
 
                   {boardPage === "画板工具" ? (
-                  <SettingsGroup className="settings-group--subpage" title={uiText("画板工具")}>
+                  <SettingsGroup hideHeading title={uiText("画板工具")}>
                     <SettingRow
                       interactive
                       title={uiText("画板评论")}
@@ -1081,7 +1117,7 @@ export function ProviderSettingsDialog({
                   ) : null}
 
                   {boardPage === "图片操作" ? (
-                  <SettingsGroup className="settings-group--subpage" title={uiText("图片操作")}>
+                  <SettingsGroup hideHeading title={uiText("图片操作")}>
                     <SettingRow
                       title={uiText("复制图片格式")}
                       description={uiText("设置“复制原图”和对应快捷键写入系统剪贴板的格式。")}
@@ -1148,7 +1184,7 @@ export function ProviderSettingsDialog({
                   ) : null}
 
                   {boardPage === "画布显示与性能" ? (
-                  <SettingsGroup className="settings-group--subpage" title={uiText("画布显示与性能")}>
+                  <SettingsGroup hideHeading title={uiText("画布显示与性能")}>
                     <SettingRow
                       interactive
                       title={t("settings.canvasRelationshipHoverHighlight.title")}
@@ -1171,7 +1207,7 @@ export function ProviderSettingsDialog({
                   ) : null}
 
                   {boardPage === "版本管理" ? (
-                  <SettingsGroup className="settings-group--subpage" title={uiText("版本管理")}>
+                  <SettingsGroup hideHeading title={uiText("版本管理")}>
                     <SettingRow title={uiText("版本分离方式")} description={uiText("设置从版本栈分离单个版本或全部版本时，是否保留原版本栈。")}>
                       <ChoiceGrid
                         columns={2}
@@ -1196,6 +1232,35 @@ export function ProviderSettingsDialog({
           </section>
         </div>
       </DialogContent>
+      <Dialog open={Boolean(confirmation)} onOpenChange={(next) => { if (!next) setConfirmation(null); }}>
+        <DialogContent
+          hideClose
+          role="alertdialog"
+          onPointerDownOutside={(event) => event.preventDefault()}
+          className="settings-aux-dialog w-[calc(100%-2rem)] max-w-[400px]"
+          onCloseAutoFocus={(event) => {
+            const trigger = confirmationTrigger.current;
+            if (!trigger?.isConnected) return;
+            event.preventDefault();
+            if (!trigger.disabled) trigger.focus();
+            else document.getElementById(settingsPanelId)?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{confirmation === "cache" ? t("settings.clearCache.title") : uiText("清除助手记忆")}</DialogTitle>
+            <DialogDescription>{confirmation === "cache" ? t("settings.clearCache.confirm") : uiText("清除全部助手记忆？画板、图片、生成历史、评论和助手对话原文不会被删除。")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmation(null)}>{uiText("取消")}</Button>
+            <Button type="button" variant="destructive" onClick={() => {
+              const action = confirmation;
+              setConfirmation(null);
+              if (action === "cache") void clearAppCache();
+              if (action === "memory") void clearAssistantMemory();
+            }}>{uiText("清除")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={Boolean(assistantSkillEditor)}
         onOpenChange={(next) => {
@@ -1217,7 +1282,7 @@ export function ProviderSettingsDialog({
               disabled={assistantSkillBusy}
               spellCheck={false}
               onChange={(event) => setAssistantSkillDraft(event.target.value)}
-              className="h-full min-h-[420px] resize-none font-mono text-xs leading-5"
+              className="h-full min-h-0 resize-none font-mono text-xs leading-5"
               aria-label={uiText("编辑助手 Skill")}
             />
           </div>

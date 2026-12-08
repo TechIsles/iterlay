@@ -1,4 +1,4 @@
-import { Code2 } from "lucide-react";
+import { Code2, StickyNote, Link2 } from "lucide-react";
 import { CanvasToolHint, CanvasToolHintProvider, CANVAS_TOOL_HINTS } from "./CanvasToolHint";
 import { translateSourceText } from "@/i18n/ui-text";
 import { useUiText } from "@/i18n";
@@ -65,6 +65,7 @@ import { useCanvasDropController, type CanvasDropPayload } from "./use-canvas-dr
 import { projectCanvasNodes, type CanvasNodeProjectionBindings, type CanvasWorkflowNode } from "./canvas-node-projection";
 import { resolveGenerationNodeInput } from "./canvas-workflow";
 import { resolveGeneratedImageVersion } from "./image-node-model";
+import { canSetImageBackground } from "./image-toolbar-visibility";
 import type { GenerationNodeData } from "./GenerationNode";
 import type { GenerationReferencePlacementTarget } from "./generation-reference-paste";
 import type { VideoNodeData } from "./VideoNode";
@@ -265,10 +266,23 @@ interface CanvasBoardProps {
   comicDramaBoard?: boolean;
   onOpenComicDramaProject?: (node: BoardComicDramaEntryNode, origin?: BoardEnterOrigin) => void;
   onCreateWorkflowNode?: (
-    type: "canvas" | "text" | "generation" | "video-generation" | "comic-setting" | "comic-character" | "comic-segment-script",
+    type: "canvas" | "text" | "note" | "link" | "generation" | "video-generation" | "comic-setting" | "comic-character" | "comic-segment-script",
     position: CanvasDropPoint,
     initial?: {
       text?: string;
+      title?: string;
+      url?: string;
+      description?: string;
+      viewMode?: "card" | "preview";
+      cardWidth?: number;
+      previewWidth?: number;
+      previewHeight?: number;
+      backgroundColor?: string;
+      presentation?: BoardTextNode["presentation"];
+      textStyle?: BoardTextNode["textStyle"];
+      displayWidth?: number;
+      displayHeight?: number;
+      heightMode?: "auto" | "manual";
       code?: string;
       framework?: "html" | "react" | "vue";
       prompt?: string;
@@ -347,6 +361,7 @@ interface CanvasBoardProps {
   selectionTargetIds?: string[];
   selectionTargetNonce?: number;
   canEditImages?: boolean;
+  showCanvasTools?: boolean;
   useThumbnailPreview?: boolean;
   showMinimap?: boolean;
   onShowMinimapChange?: (visible: boolean) => void;
@@ -368,6 +383,8 @@ interface CanvasBoardProps {
   /** 删除画布图片（生成/上传）：由上层弹确认框。传入选中或指定节点的 id。 */
   onRequestDelete?: (ids: string[]) => Promise<boolean> | boolean | void;
   onSave: (path: string) => Promise<void> | void;
+  onUpdateImageBackground?: (ids: string[], color: string | undefined) => void;
+  onSaveWithBackground?: (image: GeneratedImage) => Promise<void> | void;
   onQuickShareImage?: (images: GeneratedImage[]) => void;
   onRemoveBackground?: (image: GeneratedImage) => Promise<void> | void;
   onUseReference: (image: GeneratedImage) => void;
@@ -473,6 +490,7 @@ export function CanvasBoard({
   selectionTargetIds,
   selectionTargetNonce,
   canEditImages,
+  showCanvasTools = true,
   useThumbnailPreview = false,
   showMinimap = true,
   onShowMinimapChange,
@@ -487,6 +505,8 @@ export function CanvasBoard({
   onDeleteComment,
   onRequestDelete,
   onSave,
+  onUpdateImageBackground,
+  onSaveWithBackground,
   onQuickShareImage,
   onRemoveBackground,
   onUseReference,
@@ -882,7 +902,7 @@ export function CanvasBoard({
     commentMode: Boolean(commentMode),
     allowedCreateTypes: comicDramaBoard
       ? ["textNode", "generationNode", "videoGenerationNode", "comicSettingNode", "comicCharacterNode", "comicSegmentNode"]
-      : ["codeCanvasNode", "textNode", "generationNode", "videoGenerationNode"],
+      : ["codeCanvasNode", "textNode", "noteNode", "linkNode", "generationNode", "videoGenerationNode"],
     getNodes: getCanvasNodes,
     getCanvasBounds,
     screenToFlowPosition,
@@ -944,6 +964,14 @@ export function CanvasBoard({
     notifyError: notifyWorkflowError
   });
 
+  const updateImageBackground = useCallback((ids: string[], color: string | undefined): void => {
+    const targets = new Set(ids);
+    const eligible = images.filter(image => targets.has(image.id) && canSetImageBackground(image));
+    if (!eligible.some(image => image.backgroundColor !== color)) return;
+    recordCanvasChange();
+    onUpdateImageBackground?.(eligible.map(image => image.id), color);
+  }, [images, onUpdateImageBackground, recordCanvasChange]);
+
   const nodeBindingHandlers = useCanvasNodeBindings({
     image: {
       onCopy: handleCopyImage,
@@ -991,6 +1019,8 @@ export function CanvasBoard({
       useThumbnailPreview,
       imageToolbarOnHover,
       copyImageFormat,
+      onBackgroundChange: onUpdateImageBackground ? (target, color) => updateImageBackground([target.id], color) : undefined,
+      onSaveWithBackground,
       ...nodeBindingHandlers.image,
       canAddReference: canAddReferences,
       isReference: referencedNodeIdSet.has(imageKey(image)),
@@ -1001,9 +1031,14 @@ export function CanvasBoard({
       ...nodeBindingHandlers.layout,
       ...nodeBindingHandlers.connection
     }),
+    linkData: (node) => ({ ...node, onBeforeChange: recordCanvasChange, onChange: (id: string, patch: Partial<CanvasWorkflowNode>) => { onUpdateWorkflowNode?.(id, patch); scheduleCanvasReport(); } }),
     canvasData: (node) => ({ ...node, onChange: (id: string, patch: Partial<CanvasWorkflowNode>) => { recordCanvasChange(); onUpdateWorkflowNode?.(id, patch); } }),
     textData: (workflowNode, context) => ({
       text: workflowNode.text,
+      presentation: workflowNode.presentation,
+      backgroundColor: workflowNode.backgroundColor,
+      textStyle: workflowNode.textStyle,
+      displayWidth: workflowNode.displayWidth,
       title: workflowNode.title,
       displayHeight: context.displayHeight,
       heightMode: workflowNode.heightMode ?? "auto",
@@ -1300,7 +1335,10 @@ export function CanvasBoard({
     videoGoldBeanCostPerSecond,
     videoUrls,
     videoProviders,
-    workflowNodes
+    workflowNodes,
+    onUpdateImageBackground,
+    onSaveWithBackground,
+    updateImageBackground
   ]);
 
   useEffect(() => {
@@ -1419,14 +1457,15 @@ export function CanvasBoard({
         height: restoreSnapshot.positions[node.id]?.width && isImageCanvasNode(node)
           ? imageNodeHeight(nodeImage(node)) * restoreSnapshot.positions[node.id].width! / IMAGE_NODE_WIDTH
           : restoreSnapshot.positions[node.id]?.height ?? node.height,
-        selected: selectedIds.has(node.id)
+        selected: restoreSnapshot.preserveSelection ? node.selected : selectedIds.has(node.id)
       }));
       nodesRef.current = next;
       return next;
     });
     if (restoreSnapshot.connections) {
+      const previousSelection = new Set(edgesRef.current.filter((edge) => edge.selected).map((edge) => edge.id));
       const next = restoreSnapshot.connections.map((connection) =>
-        edgeFromConnection(connection, selectedConnectionIds.has(connection.id))
+        edgeFromConnection(connection, (restoreSnapshot.preserveSelection ? previousSelection : selectedConnectionIds).has(connection.id))
       );
       edgesRef.current = next;
       setEdges(next);
@@ -1484,7 +1523,7 @@ export function CanvasBoard({
     onSwitchVersion,
     onViewImageDetails
   ]);
-  const createWorkflowNode = useCallback((type: "canvas" | "text" | "generation" | "video-generation" | "comic-setting" | "comic-character" | "comic-segment-script"): void => {
+  const createWorkflowNode = useCallback((type: "canvas" | "text" | "note" | "link" | "generation" | "video-generation" | "comic-setting" | "comic-character" | "comic-segment-script"): void => {
     const rect = canvasContainerRef.current?.getBoundingClientRect();
     if (!rect) return;
     recordCanvasChange();
@@ -1686,7 +1725,7 @@ export function CanvasBoard({
       onMouseDownCapture={preventMiddleMouseAutoScroll}
     >
       <CanvasToolHintProvider delayDuration={400} skipDelayDuration={100}>
-      <div className="canvas-mode-toolbar" data-canvas-create-toolbar="" role="toolbar" aria-label={uiText("画布工具")}>
+      <div hidden={!showCanvasTools} className="canvas-mode-toolbar" data-canvas-create-toolbar="" role="toolbar" aria-label={uiText("画布工具")}>
         <CanvasToolHint kind="select"><button type="button" aria-keyshortcuts={CANVAS_TOOL_HINTS.select.aria} aria-label={uiText("选择 (V)")} aria-pressed={canvasToolMode === "select"} disabled={Boolean(commentMode)} onClick={() => setCanvasToolMode("select")}><MousePointer2 /></button></CanvasToolHint>
         <CanvasToolHint kind="pan"><button type="button" aria-keyshortcuts={CANVAS_TOOL_HINTS.pan.aria} aria-label={uiText("平移 (H)")} aria-pressed={canvasToolMode === "pan"} disabled={Boolean(commentMode)} onClick={() => setCanvasToolMode("pan")}><Hand /></button></CanvasToolHint>
         {!comicDramaBoard ? <span className="canvas-tool-divider" /> : null}
@@ -1697,6 +1736,7 @@ export function CanvasBoard({
         {onCreateWorkflowNode && !comicDramaBoard ?
           <CanvasToolHint kind="text"><button type="button" aria-keyshortcuts={CANVAS_TOOL_HINTS.text.aria} aria-label={uiText("添加文本")} onClick={() => createWorkflowNode("text")}><Type /></button></CanvasToolHint>
         : null}
+        {onCreateWorkflowNode && !comicDramaBoard ? <><button type="button" aria-label={uiText("添加便签")} title={uiText("添加便签")} onClick={() => createWorkflowNode("note")}><StickyNote /></button><button type="button" aria-label={uiText("添加链接卡片")} title={uiText("添加链接卡片")} onClick={() => createWorkflowNode("link")}><Link2 /></button></> : null}
         {onCreateWorkflowNode && !comicDramaBoard ? <CanvasToolHint kind="canvas"><button type="button" aria-label={uiText("添加 Canvas")} onClick={() => createWorkflowNode("canvas")}><Code2 /></button></CanvasToolHint> : null}
         <CanvasToolHint kind="fit"><button type="button" aria-keyshortcuts={CANVAS_TOOL_HINTS.fit.aria} aria-label={uiText("适应画布")} onClick={viewportController.fitAll}><Maximize /></button></CanvasToolHint>
         {onCreateWorkflowNode && onStartComicDrama ? <details><CanvasToolHint kind="more"><summary aria-label={uiText("更多画布工具")}><MoreHorizontal /></summary></CanvasToolHint><div>
@@ -1771,6 +1811,8 @@ export function CanvasBoard({
           referenceDisabled={referenceDisabled}
           shareDisabled={shareDisabled}
           referenceTooltip={referenceTooltip}
+          onBackgroundChange={onUpdateImageBackground && selectedImageNodes.length > 0 && selectedImageNodes.every(node => canSetImageBackground((node.data as unknown as ImageNodeData).image)) ? color => updateImageBackground(selectedImageNodes.map(node => node.id), color) : undefined}
+          backgroundColor={selectedImageNodes.every(node => (node.data as unknown as ImageNodeData).image.backgroundColor === (selectedImageNodes[0]?.data as unknown as ImageNodeData | undefined)?.image.backgroundColor) ? (selectedImageNodes[0]?.data as unknown as ImageNodeData | undefined)?.image.backgroundColor : undefined}
           onArrange={arrangeSelectedNodes}
           onDuplicate={duplicateNodes}
           onExportWechat={handleExportWechatSelectedImages}

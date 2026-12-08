@@ -82,7 +82,7 @@ describe("typed workspace image tasks", () => {
     const results = await Promise.all([f.commands.call("resolve_generation_board", {}), f.commands.call("resolve_generation_board", {})]);
     expect(results).toEqual([{ boardId: "new" }, { boardId: "new" }]);
     expect(f.mocks.createBoard).toHaveBeenCalledOnce();
-    expect(f.emit).toHaveBeenCalledWith({ type: "board-created", boardId: "new", name: "CLI 创作" });
+    expect(f.emit).toHaveBeenCalledWith({ type: "board-created", boardId: "new", name: "CLI 创作", preserveView: true });
   });
   it("rejects obsolete official provider before submitting", async () => {
     const f = workspaceFixture();

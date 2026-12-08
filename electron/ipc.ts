@@ -13,7 +13,13 @@ export { validateSceneCollaborationRequest } from "./application/assistant-reque
 import { createAssetMaintenance } from "./application/asset-maintenance.js";
 import { importBoardBuffer } from "./application/board-import.js";
 import { ONLINE_SHARING_AVAILABLE } from "../shared/sharing-availability.js";
+import { SharingIdentity } from "./sharing-identity.js";
+import { readEncryptedShareImport } from "./encrypted-share-import.js";
+import { registerSharingSettingsIpc } from "./sharing-settings-ipc.js";
 import { handoffBoardComments } from "./agent-comment-handoff.js";
+import { registerAgentWorkflowCommands } from "./agent-workflow-commands.js";
+import { handoffAgentSession } from "./agent-workflow-handoff.js";
+import { agentBoardLink, type AgentHandoffInput } from "../shared/agent-workflow.js";
 import { imageDimensionsFromHeader } from "./media/image-metadata.js";
 import type { PsdLayerInput } from "./media/psd-worker.js";
 import { createImageGenerationCommand } from "./application/image-generation.js";
@@ -109,6 +115,7 @@ import {
 import { videoProviderModelOptionFromCapability } from "../shared/video-provider-models.js";
 import { applyAppIcon, createCustomAppIcon, normalizeAppIcon } from "./app-icon.js";
 import { buildAssetArchive, buildNamedArchive, type AssetArchiveItem, type NamedArchiveItem } from "./asset-archive.js";
+import { SiteIconCache } from "./site-icon-cache.js";
 import { registerAssetIoIpc } from "./asset-io-ipc.js";
 import { resolveAssetFileCreatedAt, sortAssetsNewestFirst } from "./asset-library-order.js";
 import {
@@ -318,7 +325,13 @@ export function registerIpc({
   arkProvider,
   managerApiBaseUrl
 }: IpcDependencies): () => void {
+  const siteIcons = new SiteIconCache(path.join(app.getPath("userData"), "cache", "site-icons"));
+  ipcMain.handle("links:icon", (_event, url: unknown) => siteIcons.get(url));
   const modifications = registerModificationRequestIpc(boards,assets,history);
+  const agentWorkflow = registerAgentWorkflowCommands(path.join(app.getPath("userData"), "workspace"), boards, assets,
+    (channel, handler) => { ipcMain.handle(channel, handler); }, event => {
+      for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send("workbench:event", event);
+    });
   const assetCatalog = new AssetCatalog(loadAssetCatalog, async (items) => {
     const decorated = await mapWithConcurrency(items, 4, decorateAssetItem);
     const entries = decorated.flatMap((result) => result.newEntry ? [result.newEntry] : []);
@@ -354,10 +367,11 @@ export function registerIpc({
   const disposeComicDramaIpc = registerComicDramaIpc(boards);
   const disposePluginIpc = registerPluginIpc();
   const publicShareClient = new ManagerPublicShareClient(
-    license,
-    managerApiBaseUrl,
+    new SharingIdentity(path.join(app.getPath("userData"), "workspace"), app.getVersion()),
+    () => settings.getSettings().onlineSharingApiUrl?.trim() || process.env.ITERLAY_SHARING_API_URL?.trim() || "",
     (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init)
   );
+  registerSharingSettingsIpc({ settings, appVersion: app.getVersion(), fetcher: (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init) });
   const analytics = new ManagerProductAnalyticsClient(
     license,
     managerApiBaseUrl,
@@ -1004,6 +1018,24 @@ export function registerIpc({
   let skillUpgradeConsumed = false;
   const readAgentStatus = async () => ({ ...await getAgentIntegrationStatus(integrationHome), cli: { ...await getCliInstallationStatus(integrationHome), error: cliError }, development: !app.isPackaged });
   ipcMain.handle("agent:status", async () => { await installation; await skillSync; return readAgentStatus(); });
+  ipcMain.handle("agent-workflow:handoff", async (_event, input: AgentHandoffInput) => {
+    if (!input || typeof input !== "object") throw new Error("请先选择要交接的图片或创作记录。");
+    const modification = input.modificationRequestId ? await modifications.get(input.modificationRequestId) : undefined;
+    if (modification && modification.status !== "ready") throw new Error("请先补充修改要求，或继续已有接手任务。");
+    const session = input.sessionId ? await agentWorkflow.get(input.sessionId) : await agentWorkflow.create(modification ? {
+      boardId: modification.boardId, instruction: modification.instruction,
+      sources: [{ nodeId: modification.nodeId, sourcePath: modification.sourcePath, sourceVersionId: modification.sourceVersionId,
+        link: agentBoardLink(modification.boardId, modification.nodeId) }]
+    } : { boardId: input.boardId ?? "", nodeIds: input.nodeIds, sources: input.sources, instruction: input.instruction, title: input.title });
+    if (modification && (session.boardId !== modification.boardId || !session.sources.some(source => source.nodeId === modification.nodeId && source.sourcePath === modification.sourcePath && source.sourceVersionId === modification.sourceVersionId))) throw new Error("创作记录与修改请求的固定源不一致。");
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send("workbench:event", { type: "agent-session-updated", boardId: session.boardId, sessionId: session.id });
+    const agent = settings.getSettings().defaultCodingAgent === "claude-code" ? "claude-code" : "codex";
+    const claudeExecutable = agent === "claude-code"
+      ? (await getAgentIntegrationStatus(integrationHome)).clients.find(client => client.id === agent)?.executablePath : undefined;
+    return handoffAgentSession({ session, modification, resume: Boolean(input.sessionId), agent, claudeExecutable, userDataPath: app.getPath("userData"),
+      cliExecutable: process.execPath, cliScriptPath: cliOptions.scriptPath,
+      openExternal: url => shell.openExternal(url), openPath: file => shell.openPath(file) });
+  });
   ipcMain.handle("agent:comments:handoff", async (_event, input: unknown) => {
     const request = input as { boardId?: unknown; commentIds?: unknown } | null;
     if (!request || typeof request.boardId !== "string" || !request.boardId.trim() || !Array.isArray(request.commentIds)
@@ -2180,6 +2212,7 @@ export function registerIpc({
     ) {
       throw new Error("分享链接必须是 HTTP 或 HTTPS 地址。");
     }
+    if (new URLSearchParams(shareUrl.hash.slice(1)).has("k")) return readEncryptedShareImport(source);
     shareUrl.hash = "";
     shareUrl.search = "";
     shareUrl.pathname = `${shareUrl.pathname.replace(/\/+$/, "")}/`;

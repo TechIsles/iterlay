@@ -14,6 +14,7 @@ import { BoardLibrary } from "@/components/workbench/BoardLibrary";
 import { BoardTrash } from "@/components/workbench/BoardTrash";
 import { CreationAssistantPage, type CreationAssistantGenerationPlan, type CreationAssistantResult } from "@/components/workbench/CreationAssistantPage";
 import { CliGettingStartedDialog } from "@/components/workbench/CliGettingStartedDialog";
+import { CommandPaletteTrigger } from "@/components/workbench/CommandPaletteTrigger";
 import { InspirationSources } from "@/components/workbench/InspirationSources";
 import { LibraryNavCanvasIcon, type LibraryNavIconKind } from "@/components/workbench/LibraryNavCanvasIcon";
 import { OnlineShareManagerDialog } from "@/components/workbench/OnlineShareManagerDialog";
@@ -66,7 +67,8 @@ import {
   RefreshCw,
   Settings,
   Terminal,
-  Trash2
+  Trash2,
+  X
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -112,6 +114,7 @@ interface LibraryShellProps {
   workflowMode: ImageWorkflowMode;
   useCase: GptImageUseCase;
   initialTab?: LibraryTab;
+  initialTabNonce?: number;
   initialSceneRequest?: { id: string; nonce: number };
   playAssetLibraryEntrance: boolean;
   onAssetLibraryEntrancePlayed: () => void;
@@ -137,6 +140,7 @@ interface LibraryShellProps {
   onLocateOnlineShare: (boardId: string, nodeIds: string[]) => void;
   onOpenReferralInvite?: () => void;
   onOpenSettings: () => void;
+  onOpenCommandPalette?: () => void;
   onOpenCliSettings?: (section: "coding-agent" | "model-management") => void;
   onClose: () => void;
 }
@@ -205,6 +209,14 @@ export function LibraryShell(props: LibraryShellProps): React.ReactElement {
   });
   const [sidebarRenamingId, setSidebarRenamingId] = useState<string | null>(null);
   const [sidebarRenameValue, setSidebarRenameValue] = useState("");
+  const [recentBoardsVisible, setRecentBoardsVisible] = useState(() => {
+    try {
+      return localStorage.getItem("iterlay.libraryRecentsVisible") !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const restoreRecentsRef = useRef<HTMLButtonElement>(null);
   const [sidebarDeleteTarget, setSidebarDeleteTarget] = useState<BoardSummary | null>(null);
   const [isDeletingSidebarBoard, setIsDeletingSidebarBoard] = useState(false);
   const [boardLibraryLocked, setBoardLibraryLocked] = useState(false);
@@ -250,9 +262,16 @@ export function LibraryShell(props: LibraryShellProps): React.ReactElement {
     }
   }, [tab]);
   useEffect(() => {
+    try {
+      localStorage.setItem("iterlay.libraryRecentsVisible", String(recentBoardsVisible));
+    } catch {
+      // 存储不可用时，本次仍可关闭与恢复面板。
+    }
+  }, [recentBoardsVisible]);
+  useEffect(() => {
     if (!props.initialTab) return;
     setTab(props.initialTab);
-  }, [props.initialTab]);
+  }, [props.initialTab, props.initialTabNonce]);
   useEffect(() => {
     if (!isSidebarResizing) return;
     document.body.classList.add("library-sidebar-is-resizing");
@@ -580,6 +599,9 @@ export function LibraryShell(props: LibraryShellProps): React.ReactElement {
           <span>{uiText("创作助手")}</span>
         </button>
 
+        {props.onOpenCommandPalette ? (
+          <CommandPaletteTrigger compact={compactSidebar} onClick={props.onOpenCommandPalette} className="mx-3 mb-1" />
+        ) : null}
         <nav
           data-tour="library-nav"
           aria-label={uiText("库导航")}
@@ -629,10 +651,23 @@ export function LibraryShell(props: LibraryShellProps): React.ReactElement {
           />
         </nav>
 
-        <div className="library-sidebar-recents-full library-sidebar-recents-full--surface flex min-h-0 flex-1 flex-col border-t border-border/70 px-3 pb-3 pt-2 [-webkit-app-region:no-drag]">
+        {recentBoardsVisible ? <div id="library-recent-boards" className="library-sidebar-recents-full library-sidebar-recents-full--surface flex min-h-0 flex-1 flex-col border-t border-border/70 px-3 pb-3 pt-2 [-webkit-app-region:no-drag]">
           <div className="flex h-7 shrink-0 items-center justify-between px-2 text-[11px] font-semibold text-muted-foreground">
             <span>{uiText("最近画板")}</span>
-            <span className="text-[10px] font-medium tabular-nums opacity-70">{boards.length}</span>
+            <span className="flex items-center gap-1.5">
+              <span className="text-[10px] font-medium tabular-nums opacity-70">{boards.length}</span>
+              <button
+                type="button"
+                aria-label={uiText("关闭最近画板")}
+                onClick={() => {
+                  setRecentBoardsVisible(false);
+                  requestAnimationFrame(() => restoreRecentsRef.current?.focus());
+                }}
+                className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+              >
+                <X aria-hidden className="size-3.5" />
+              </button>
+            </span>
           </div>
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
             {recentBoards.length === 0 ? (
@@ -655,6 +690,7 @@ export function LibraryShell(props: LibraryShellProps): React.ReactElement {
                         <SidebarBoardThumbnail board={board} isOpening={isOpening} />
                         <Input
                           autoFocus
+                          variant="inline"
                           value={sidebarRenameValue}
                           aria-label={uiText("重命名 {{ui:0}}", [board.name])}
                           onChange={(event) => setSidebarRenameValue(event.target.value)}
@@ -760,7 +796,18 @@ export function LibraryShell(props: LibraryShellProps): React.ReactElement {
             <span>{uiText("查看全部画板")}</span>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button> : null}
-        </div>
+        </div> : (
+          <button
+            ref={restoreRecentsRef}
+            type="button"
+            onClick={() => setRecentBoardsVisible(true)}
+            className="library-sidebar-recents-full mx-3 mb-4 mt-auto flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none [-webkit-app-region:no-drag]"
+          >
+            <History aria-hidden className="size-3.5" />
+            <span className="min-w-0 flex-1 truncate">{uiText("显示最近画板")}</span>
+            <ChevronRight aria-hidden className="size-3.5" />
+          </button>
+        )}
 
         <CompactRecentBoards
           active={compactSidebar}
@@ -1356,7 +1403,7 @@ function SidebarUtilityEntries({
       </button>
     </CompactSidebarTooltip>
     <CompactSidebarTooltip compact={compact} label={uiText("设置")}>
-      <button type="button" data-sidebar-utility onClick={onOpenSettings} className={utilityClass()}>
+      <button type="button" data-sidebar-utility aria-haspopup="dialog" aria-label={uiText("设置")} onClick={onOpenSettings} className={utilityClass()}>
         <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="library-sidebar-label min-w-0 flex-1 truncate text-left">{uiText("设置")}</span>
       </button>

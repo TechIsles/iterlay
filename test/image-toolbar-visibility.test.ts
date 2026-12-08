@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canExtractImageTemplate,
+  canSetImageBackground,
   shouldShowImageToolbar
 } from "@/components/canvas/image-toolbar-visibility";
 
@@ -34,6 +35,24 @@ describe("image toolbar visibility", () => {
       menuOpen: true,
       noticeOpen: true
     })).toBe(false);
+  });
+});
+
+describe("图片底色设置范围", () => {
+  it.each(["/tmp/art.svg", "/tmp/ART.SVG", "https://example.com/art.svg?version=2#preview"])("允许 SVG：%s", (path) => {
+    expect(canSetImageBackground({ path, dataUrl: "" })).toBe(true);
+  });
+
+  it.each(["png", "jpg", "jpeg", "webp", "gif", "svg.png"])("不向 %s 图片开放底色", (extension) => {
+    expect(canSetImageBackground({ path: `/tmp/art.${extension}`, dataUrl: "" })).toBe(false);
+  });
+
+  it("支持 SVG 数据地址，排除生成中节点和普通位图数据", () => {
+    expect(canSetImageBackground({ path: "", dataUrl: "data:image/svg+xml;base64,AAAA" })).toBe(true);
+    expect(canSetImageBackground({ path: "", dataUrl: "data:image/svg+xml,%3Csvg%3E" })).toBe(true);
+    expect(canSetImageBackground({ path: "/tmp/art.svg", dataUrl: "", pending: true })).toBe(false);
+    expect(canSetImageBackground({ path: "", dataUrl: "data:image/png;base64,AAAA" })).toBe(false);
+    expect(canSetImageBackground({ path: "", dataUrl: "" })).toBe(false);
   });
 });
 

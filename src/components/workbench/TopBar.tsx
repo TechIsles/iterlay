@@ -1,7 +1,8 @@
-import { useUiText } from "@/i18n";
+import { useUiLocale, useUiText } from "@/i18n";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useReactFlow } from "@xyflow/react";
 import {
+  Bot,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -40,6 +41,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { MAX_BOARD_SHORTCUTS } from "@/lib/board-shortcuts";
 import { sortBoardsByRecentUse } from "@shared/board-order";
 import appIconDefault from "@/assets/app-icon-default.png";
+import { CommandPaletteTrigger } from "./CommandPaletteTrigger";
 
 const IS_MAC_PLATFORM = /Mac|iPhone|iPad|iPod/u.test(navigator.platform);
 const SHORTCUT_HELP_LABEL = IS_MAC_PLATFORM ? "⌘ /" : "Ctrl /";
@@ -54,6 +56,7 @@ interface TopBarProps {
   boards: BoardSummary[];
   openingBoardId?: string | null;
   onOpenLibrary: () => void;
+  onOpenCommandPalette?: () => void;
   onOpenBoard: (id: string) => void;
   onPrefetchBoard: (id: string) => void;
   onCreateBoard: () => void;
@@ -61,7 +64,9 @@ interface TopBarProps {
   canBatchDownload: boolean;
   onBatchDownload: () => void;
   onExportBoard: () => void;
-  onOpenModificationRequests?: () => void;
+  onContinueInAgent?: () => void;
+  agentName?: string;
+  agentBusy?: boolean;
   onOpenImageDelivery?: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -89,6 +94,7 @@ export function TopBar({
   boards,
   openingBoardId,
   onOpenLibrary,
+  onOpenCommandPalette,
   onOpenBoard,
   onPrefetchBoard,
   onCreateBoard,
@@ -96,7 +102,9 @@ export function TopBar({
   canBatchDownload,
   onBatchDownload,
   onExportBoard,
-  onOpenModificationRequests,
+  onContinueInAgent,
+  agentName = "Codex",
+  agentBusy = false,
   onOpenImageDelivery,
   canUndo,
   canRedo,
@@ -113,20 +121,26 @@ export function TopBar({
   tourMenuOpen
 }: TopBarProps): React.ReactElement {
   const uiText = useUiText();
-  void onOpenModificationRequests;
+  const locale = useUiLocale();
   void onOpenImageDelivery;
 
   const { getNodes, getEdges } = useReactFlow();
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
+  const [boardInfoOpen, setBoardInfoOpen] = useState(false);
   const [libraryTooltipOpen, setLibraryTooltipOpen] = useState(false);
   const galleryButtonRef = useRef<HTMLButtonElement>(null);
+  const activeBoard = boards.find((board) => board.id === activeBoardId);
+  const boardTimeFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+  }), [locale]);
   const recentBoards = useMemo(
     () => sortBoardsByRecentUse(boards).slice(0, MAX_BOARD_SHORTCUTS),
     [boards]
   );
   function beginRename(): void {
+    setBoardInfoOpen(false);
     setNameDraft(boardName ?? "");
     setEditingName(true);
   }
@@ -197,6 +211,7 @@ export function TopBar({
           {editingName ? (
             <Input
               autoFocus
+              variant="inline"
               value={nameDraft}
               onChange={(event) => setNameDraft(event.target.value)}
               onBlur={commitRename}
@@ -205,36 +220,73 @@ export function TopBar({
                 if (event.key === "Escape") setEditingName(false);
               }}
               aria-label={uiText("画板名称")}
-              className="h-7 w-[188px] border-border/80 px-2 text-sm font-medium focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring/45 [-webkit-app-region:no-drag]"
+              className="h-7 w-[188px] px-2 text-sm font-medium [-webkit-app-region:no-drag]"
             />
           ) : (
             // 引导的菜单步骤强制保持展开：忽略 Radix 的外部点击关闭请求，改用非模态避免锁住引导气泡。
             <DropdownMenu
               open={boardMenuOpen || Boolean(tourMenuOpen)}
-              onOpenChange={setBoardMenuOpen}
+              onOpenChange={(open) => {
+                setBoardInfoOpen(false);
+                setBoardMenuOpen(open);
+              }}
               modal={!tourMenuOpen}
             >
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={uiText("切换画板，当前为{{ui:0}}", [boardName ?? "画板"])}
-                  data-tour="board-switcher"
-                  aria-busy={Boolean(openingBoardId)}
-                  disabled={Boolean(openingBoardId)}
-                  onDoubleClick={(event) => {
-                    event.preventDefault();
-                    beginRename();
-                  }}
-                  className="flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring/45 data-[state=open]:bg-accent disabled:pointer-events-none disabled:opacity-60 [-webkit-app-region:no-drag]"
-                >
-                  <span className="block max-w-[180px] truncate max-[720px]:max-w-[100px] max-[600px]:max-w-[72px] max-[480px]:max-w-[48px]">{boardName ?? uiText("画板")}</span>
-                  {openingBoardId ? (
-                    <Loader2 aria-hidden className="h-3 w-3 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
-                  ) : (
-                    <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
-                  )}
-                </button>
-              </DropdownMenuTrigger>
+              <Tooltip
+                open={boardInfoOpen && !boardMenuOpen && !tourMenuOpen && !openingBoardId && Boolean(activeBoard)}
+                onOpenChange={setBoardInfoOpen}
+              >
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={uiText("切换画板，当前为{{ui:0}}", [boardName ?? "画板"])}
+                      data-tour="board-switcher"
+                      aria-busy={Boolean(openingBoardId)}
+                      disabled={Boolean(openingBoardId)}
+                      onDoubleClick={(event) => {
+                        event.preventDefault();
+                        beginRename();
+                      }}
+                      className="flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring/45 data-[state=open]:bg-accent disabled:pointer-events-none disabled:opacity-60 [-webkit-app-region:no-drag]"
+                    >
+                      <span className="block max-w-[180px] truncate max-[720px]:max-w-[100px] max-[600px]:max-w-[72px] max-[480px]:max-w-[48px]">{boardName ?? uiText("画板")}</span>
+                      {openingBoardId ? (
+                        <Loader2 aria-hidden className="h-3 w-3 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
+                      ) : (
+                        <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                {activeBoard ? (
+                  <TooltipContent
+                    side="bottom"
+                    align="start"
+                    sideOffset={10}
+                    collisionPadding={12}
+                    className="w-72 max-w-[calc(100vw-24px)] rounded-xl bg-popover p-3.5 font-normal text-popover-foreground shadow-[0_2px_8px_hsl(0_0%_0%/0.14)] motion-reduce:animate-none"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+                        {activeBoard.thumbnailDataUrl ? (
+                          <img src={activeBoard.thumbnailDataUrl} alt="" className="size-full object-cover" />
+                        ) : <Images aria-hidden className="size-5 text-muted-foreground" />}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium leading-5">{boardName ?? activeBoard.name}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{uiText("{{ui:0}} 张图片", [activeBoard.imageCount])}</p>
+                      </div>
+                    </div>
+                    <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[11px] leading-4">
+                      <dt className="text-muted-foreground">{uiText("创建时间")}</dt>
+                      <dd className="text-right tabular-nums"><time dateTime={activeBoard.createdAt}>{boardTimeFormatter.format(new Date(activeBoard.createdAt))}</time></dd>
+                      <dt className="text-muted-foreground">{uiText("最近更新")}</dt>
+                      <dd className="text-right tabular-nums"><time dateTime={activeBoard.updatedAt}>{boardTimeFormatter.format(new Date(activeBoard.updatedAt))}</time></dd>
+                    </dl>
+                  </TooltipContent>
+                ) : null}
+              </Tooltip>
               <DropdownMenuContent
                 align="start"
                 sideOffset={4}
@@ -349,6 +401,7 @@ export function TopBar({
         />
 
         <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag] max-[600px]:gap-1">
+          {onOpenCommandPalette ? <CommandPaletteTrigger compact onClick={onOpenCommandPalette} /> : null}
           <Tooltip>
             <TooltipTrigger asChild>
               {/* disabled 按钮不触发指针事件，包一层 span 让 Tooltip 仍可用。 */}
@@ -395,6 +448,7 @@ export function TopBar({
                 size="icon"
                 className="h-8 w-8"
                 aria-label={uiText("历史")}
+                aria-expanded={historyOpen}
                 data-tour="history"
                 onClick={onToggleHistory}
               >
@@ -429,6 +483,10 @@ export function TopBar({
             </Tooltip>
           ) : null}
 
+          {onContinueInAgent ? <Tooltip>
+            <TooltipTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8" disabled={agentBusy} onClick={onContinueInAgent} aria-label={uiText("在 {{ui:0}} 继续", [agentName])}>{agentBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}</Button></TooltipTrigger>
+            <TooltipContent>{uiText("在 {{ui:0}} 继续", [agentName])}</TooltipContent>
+          </Tooltip> : null}
           {commentsEnabled ? <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -436,6 +494,7 @@ export function TopBar({
                 size="icon"
                 className="h-8 w-8"
                 aria-label={uiText("评论")}
+                aria-expanded={commentOpen}
                 data-tour="comment"
                 onClick={onToggleComment}
               >
@@ -487,7 +546,7 @@ export function TopBar({
               <Download className="h-4 w-4" />
             </Button>
             {/* 浮层超出顶栏按钮行后，也要脱离 Electron 的窗口拖拽命中区域。 */}
-            <div className="pointer-events-none absolute right-0 top-full z-30 w-36 pt-1 opacity-0 transition-opacity duration-150 [-webkit-app-region:no-drag] group-focus-within/download-menu:pointer-events-auto group-focus-within/download-menu:opacity-100 group-hover/download-menu:pointer-events-auto group-hover/download-menu:opacity-100">
+            <div className="pointer-events-none invisible absolute right-0 top-full z-30 w-36 pt-1 opacity-0 transition-opacity duration-150 [-webkit-app-region:no-drag] group-focus-within/download-menu:visible group-focus-within/download-menu:pointer-events-auto group-focus-within/download-menu:opacity-100 group-hover/download-menu:visible group-hover/download-menu:pointer-events-auto group-hover/download-menu:opacity-100">
               <div
                 role="menu"
                 aria-label={uiText("下载与导出选项")}

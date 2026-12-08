@@ -43,6 +43,7 @@ export function createDetachedVersionImage(
   return {
     id,
     path: version.path,
+    original: version.original,
     dataUrl: version.dataUrl,
     jobId: version.jobId,
     ...versionDimensions(source, version),
@@ -63,12 +64,13 @@ export function separateImageVersions(
   const versions = source.versions;
   if (!versions || versions.length < 2) return null;
   const activeVersion = Math.max(0, Math.min(source.activeVersion ?? versions.length - 1, versions.length - 1));
-  const finalMatches = source.finalVersion ? versions.flatMap((version, index) => version.path === source.finalVersion!.imagePath && version.jobId === source.finalVersion!.jobId ? [index] : []) : [];
+  const finalMatches = source.finalVersion ? versions.flatMap((version, index) => (version.path === source.finalVersion!.imagePath || version.original?.imagePath === source.finalVersion!.imagePath) && version.jobId === source.finalVersion!.jobId ? [index] : []) : [];
   const finalIndex = finalMatches.length === 1 ? finalMatches[0] : -1;
 
   return withVersionRowPlacement(versions.map((version, index) => ({
     id: index === activeVersion ? source.id : createId(),
     path: version.path,
+    original: version.original,
     dataUrl: version.dataUrl,
     jobId: version.jobId,
     ...versionDimensions(source, version),
@@ -91,6 +93,7 @@ export function copyImageVersions(
   return withVersionRowPlacement(versions.map((version) => ({
     id: createId(),
     path: version.path,
+    original: version.original,
     dataUrl: version.dataUrl,
     jobId: version.jobId,
     ...versionDimensions(source, version),
@@ -119,12 +122,13 @@ export function extractImageVersion(
       ? Math.min(previousActive, remaining.length - 1)
       : previousActive;
   const active = remaining[nextActive];
-  const transfersFinal = Boolean(source.finalVersion) && extracted.path === source.finalVersion!.imagePath
+  const transfersFinal = Boolean(source.finalVersion) && (extracted.path === source.finalVersion!.imagePath || extracted.original?.imagePath === source.finalVersion!.imagePath)
     && extracted.jobId === source.finalVersion!.jobId
-    && versions.filter((version) => version.path === source.finalVersion!.imagePath && version.jobId === source.finalVersion!.jobId).length === 1;
+    && versions.filter((version) => (version.path === source.finalVersion!.imagePath || version.original?.imagePath === source.finalVersion!.imagePath) && version.jobId === source.finalVersion!.jobId).length === 1;
   const updatedSource: GeneratedImage = {
     ...source,
     path: active.path,
+    original: active.original,
     dataUrl: active.dataUrl,
     jobId: active.jobId,
     ...versionDimensions(source, active),
@@ -135,6 +139,7 @@ export function extractImageVersion(
   const standalone: GeneratedImage = {
     id,
     path: extracted.path,
+    original: extracted.original,
     dataUrl: extracted.dataUrl,
     jobId: extracted.jobId,
     ...versionDimensions(source, extracted),

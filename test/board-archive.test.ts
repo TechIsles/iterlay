@@ -49,6 +49,17 @@ async function makeFixture(): Promise<{ board: BoardData; jobs: GenerationJob[] 
 }
 
 describe("board archive (.itb)", () => {
+  it("没有历史记录时仍归档并重映射节点保留的模型原图", async () => {
+    const { board } = await makeFixture();
+    const image = board.nodes.find(isBoardImageNode)!;
+    const raw = path.join(path.dirname(image.imagePath), "node-original.png");
+    await writeFile(raw, Buffer.from("retained-original-without-history"));
+    image.original = { imagePath: raw, width: 12, height: 20 };
+    const parsed = await parseBoardArchive(await buildBoardArchive(board, [], "0.1.1"));
+    const restored = parsed.board.nodes.find(isBoardImageNode)!;
+    expect(restored.original?.imagePath.startsWith("images/")).toBe(true);
+    expect(parsed.images.get(restored.original!.imagePath)).toEqual(Buffer.from("retained-original-without-history"));
+  });
   it("archives the retained provider original even when only the delivered file is on the board", async () => {
     const { board, jobs } = await makeFixture();
     const raw = path.join(path.dirname(jobs[0].outputImagePaths[0]), "provider-original.png");

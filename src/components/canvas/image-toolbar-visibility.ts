@@ -19,6 +19,14 @@ export function canExtractImageTemplate(image: TemplateExtractableImage): boolea
   return !image.pending && Boolean(image.path || image.dataUrl);
 }
 
+/** 底色设置仅面向已完成的 SVG，不对普通位图开放。 */
+export function canSetImageBackground(image: TemplateExtractableImage): boolean {
+  return !image.pending && (
+    /\.svg(?:[?#].*)?$/iu.test(image.path)
+    || /^data:image\/svg\+xml[;,]/iu.test(image.dataUrl)
+  );
+}
+
 /** Batch selection owns the toolbar area; node-level actions resume after it ends. */
 export function shouldShowImageToolbar(state: ImageToolbarVisibilityState): boolean {
   if (state.hasMultipleSelection) return false;

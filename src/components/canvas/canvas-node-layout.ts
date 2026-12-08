@@ -66,6 +66,8 @@ const UNKNOWN_LAYOUT: CanvasNodeLayoutDefinition = {
 export function getCanvasNodeLayoutDefinition(type: string | undefined): CanvasNodeLayoutDefinition {
   if (type === "codeCanvasNode") return { defaultWidth: 680, minWidth: 680, defaultHeight: 500 };
   if (type === "imageNode") return IMAGE_LAYOUT;
+  if (type === "linkNode") return { defaultWidth: 360, minWidth: 240, defaultHeight: 216 };
+  if (type === "noteNode") return { defaultWidth: 320, minWidth: 200, defaultHeight: 220 };
   if (type === "textNode") {
     return { defaultWidth: TEXT_NODE_WIDTH, minWidth: TEXT_NODE_MIN_WIDTH, defaultHeight: TEXT_NODE_HEIGHT };
   }
@@ -95,6 +97,10 @@ export function getCanvasNodeLayoutDefinition(type: string | undefined): CanvasN
 
 export function nodeRenderedWidth(node: Node): number {
   const definition = getCanvasNodeLayoutDefinition(node.type);
+  if (node.type === "linkNode" || node.type === "noteNode" || (node.type === "textNode" && node.data.presentation === "plain")) {
+    const width = node.width ?? node.measured?.width ?? node.data.displayWidth;
+    return typeof width === "number" && Number.isFinite(width) ? Math.max(40, width) : 320;
+  }
   const width = node.width ?? node.measured?.width;
   return Number.isFinite(width) && width! >= definition.minWidth ? width! : definition.defaultWidth;
 }

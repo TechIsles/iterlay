@@ -6,6 +6,7 @@ import type {
   BoardConnection,
   BoardGenerationNode,
   BoardTextNode,
+  BoardLinkNode,
   BoardCanvasNode,
   BoardVideoGenerationNode,
   BoardVideoNode,
@@ -27,4 +28,4 @@ export interface CanvasLayoutState {
   viewport?: BoardViewport;
   connections: BoardConnection[];
 }
-export type CanvasPersistedNode = BoardCanvasNode | BoardTextNode | BoardGenerationNode | BoardVideoNode | BoardVideoGenerationNode | ComicDramaBoardNode | BoardComicDramaEntryNode | BoardVideoSequenceEntryNode;
+export type CanvasPersistedNode = BoardCanvasNode | BoardTextNode | BoardLinkNode | BoardGenerationNode | BoardVideoNode | BoardVideoGenerationNode | ComicDramaBoardNode | BoardComicDramaEntryNode | BoardVideoSequenceEntryNode;

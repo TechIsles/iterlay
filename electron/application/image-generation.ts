@@ -267,7 +267,7 @@ export function createImageGenerationCommand(dependencies: ImageGenerationDepend
         const generatedNodes = (await createGeneratedBoardNodes(outputImagePaths, jobId)).map((node, index): UnpositionedBoardNode => {
           if (node.type !== undefined && node.type !== "image") return node;
           const versions = deliveryBoardVersions(completedJob, index);
-          return versions ? { ...node, versions, activeVersion: versions.length - 1 } : node;
+          return versions ? { ...node, original: versions.at(-1)?.original, versions, activeVersion: versions.length - 1 } : node;
         });
         if (input.generationNodeId) {
           await boards.finishGenerationNode(input.boardId, input.generationNodeId, {

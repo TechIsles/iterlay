@@ -71,6 +71,18 @@ function videoNode(data: VideoGenerationNodeData): Node {
 }
 
 describe("canvas node input commits", () => {
+  it("CLI变更前的保存请求同步提交尚未失焦的文本草稿", () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    renderNode({ id: "text-flush", type: "textNode", position: { x: 0, y: 0 }, data: { text: "原文", title: "文本", onChange } }, { textNode: TextNode });
+    const textarea = document.querySelector<HTMLTextAreaElement>('[aria-label="文本内容"]')!;
+    act(() => enterValue(textarea, "正在输入的新内容"));
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => window.dispatchEvent(new Event(CANVAS_EDITOR_FLUSH_EVENT)));
+    expect(onChange).toHaveBeenCalledWith("text-flush", "正在输入的新内容");
+    act(() => vi.advanceTimersByTime(NODE_INPUT_COMMIT_DELAY_MS));
+    expect(onChange).toHaveBeenCalledOnce();
+  });
   it("flushes pending Canvas code before a workspace save without losing the edit to callback replacement", async () => {
     vi.useFakeTimers();
     const original = vi.fn();

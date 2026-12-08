@@ -1,5 +1,11 @@
 /** Stable channels shared by the preload adapter and local MCP transport. */
 export const WORKBENCH_COMMANDS = {
+  updateAgentSelection: "agent-workflow:selection",
+  getAgentContext: "agent-workflow:context",
+  createAgentSession: "agent-workflow:create",
+  listAgentSessions: "agent-workflow:list",
+  getAgentSession: "agent-workflow:get",
+  recordAgentSessionTask: "agent-workflow:record",
   listTemplates: "templates:list",
   getTemplate: "templates:get",
   createTemplate: "templates:create",

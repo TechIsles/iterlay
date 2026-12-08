@@ -20,10 +20,10 @@ export function SettingsPageHeader({ title, description, actions, children, clas
   </header>;
 }
 
-export function SettingsGroup({ title, children, className }: { title: string; children: ReactNode; className?: string }): React.ReactElement {
+export function SettingsGroup({ title, children, className, hideHeading }: { title: string; children: ReactNode; className?: string; hideHeading?: boolean }): React.ReactElement {
   const uiText = useUiText();
   return <section className={cn("settings-group", className)}>
-    <h3>{uiText(title)}</h3>
+    {hideHeading ? null : <h3>{uiText(title)}</h3>}
     <div className="settings-group-rows">{children}</div>
   </section>;
 }

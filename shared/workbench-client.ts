@@ -1,5 +1,7 @@
+import type { SiteIconResult } from "./canvas-link.js";
 import type { CanvasNodeWriteInput, BoardCanvasNode } from "./contracts/board.js";
 import type { CodingAgentId, CodingAgentIntegrationStatus } from "./agent-integration.js";
+import type { AgentContext, AgentCreativeSession, AgentHandoffInput, AgentHandoffResult, AgentSelectionInput, AgentSessionTaskInput, CreateAgentSessionInput } from "./agent-workflow.js";
 import type { CreationSession } from "./creation-session.js";
 import type { CreationArtifact } from "./creation-session.js";
 import type { CreateModificationRequest, FinishModificationRequest, ModificationRequest, PublicModificationRequest, PreparedModificationRequest } from "./modification-requests.js";
@@ -143,6 +145,14 @@ export const VIDEO_SEQUENCE_MUTATIONS = [
 
 export function createWorkbenchClient(transport: WorkbenchTransport) {
   return {
+    updateAgentSelection: (input: AgentSelectionInput) => transport.invoke(WORKBENCH_COMMANDS.updateAgentSelection, input) as Promise<void>,
+    getAgentContext: (input?: { boardId?: string; nodeIds?: string[] }) => transport.invoke(WORKBENCH_COMMANDS.getAgentContext, input) as Promise<AgentContext>,
+    createAgentSession: (input: CreateAgentSessionInput) => transport.invoke(WORKBENCH_COMMANDS.createAgentSession, input) as Promise<AgentCreativeSession>,
+    listAgentSessions: (boardId?: string) => transport.invoke(WORKBENCH_COMMANDS.listAgentSessions, boardId) as Promise<AgentCreativeSession[]>,
+    getAgentSession: (id: string) => transport.invoke(WORKBENCH_COMMANDS.getAgentSession, id) as Promise<AgentCreativeSession>,
+    recordAgentSessionTask: (input: AgentSessionTaskInput) => transport.invoke(WORKBENCH_COMMANDS.recordAgentSessionTask, input) as Promise<void>,
+    handoffToAgent: (input: AgentHandoffInput) => transport.invoke("agent-workflow:handoff", input) as Promise<AgentHandoffResult>,
+    getSiteIcon: (url: string) => transport.invoke("links:icon", url) as Promise<SiteIconResult>,
     listTemplates: () => transport.invoke("templates:list") as Promise<SceneTemplateData[]>,
     getTemplate: (id: string) => transport.invoke("templates:get", id) as Promise<SceneTemplateData>,
     createTemplate: (input: Partial<SceneTemplateData>) => transport.invoke("templates:create", input) as Promise<SceneTemplateData>,
@@ -459,6 +469,12 @@ export function createWorkbenchClient(transport: WorkbenchTransport) {
     transport.invoke("sharing:getActive") as Promise<OnlineShareSession | null>,
   stopOnlineShare: () =>
     transport.invoke("sharing:stop") as Promise<{ ok: boolean }>,
+  getSharingBackend: () =>
+    transport.invoke("sharing:backend:get") as Promise<import("./sharing-auth.js").SharingBackendSettings>,
+  saveSharingBackend: (url: string) =>
+    transport.invoke("sharing:backend:save", url) as Promise<import("./sharing-auth.js").SharingBackendSettings>,
+  testSharingBackend: (url: string) =>
+    transport.invoke("sharing:backend:test", url) as Promise<import("./sharing-auth.js").SharingBackendTestResult>,
   shareWechatStickerPackage: (
     folderPath: string,
     zipPath?: string,

@@ -87,20 +87,53 @@ describe("CLI getting-started dialog", () => {
     await click("复制检查连接命令"); expect(f.writeText).toHaveBeenLastCalledWith("iterlay status --json");
   });
 
+  it("shows one agent step at a time and preserves choices when going back", async () => {
+    const f = await render({ status: { ...ready, clients: ready.clients.map((client) => ({ ...client, skillInstalled: true })) } });
+    await click("Coding Agent");
+    const stage = () => document.querySelector(".cli-guide-agent-stage");
+    expect(stage()?.querySelectorAll(".cli-guide-step")).toHaveLength(1);
+    expect(stage()?.textContent).toContain("选择你的编程助手");
+    expect(stage()?.textContent).not.toContain("把第一项任务交给它");
+    await click("Claude Code");
+    await click("下一步");
+    expect(stage()?.querySelector("h3")?.textContent).toBe("新开一个 Agent 会话");
+    expect(stage()?.textContent).toContain("Claude Code");
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain("新开会话");
+    expect(document.querySelector(".cli-guide-prompt")).toBeNull();
+    await click("下一步");
+    expect(stage()?.querySelector("h3")?.textContent).toBe("把第一项任务交给它");
+    await click("生成第一张图");
+    await click("上一步"); await click("上一步");
+    const selectedAgent = document.querySelector('.cli-guide-agents [aria-pressed="true"]');
+    expect(selectedAgent?.textContent).toBe("Claude Code");
+    await click("下一步"); await click("下一步");
+    expect(document.querySelector('.cli-guide-task-options [aria-pressed="true"]')?.textContent).toBe("生成第一张图");
+    await click("完成"); expect(f.onOpenChange).toHaveBeenCalledWith(false);
+    expect(api.installAgentSkill).not.toHaveBeenCalled();
+    expect(api.generateImage).not.toHaveBeenCalled();
+  });
+
   it("keeps a failed Skill installation retryable and copies the selected Agent's guarded task", async () => {
     const f = await render(); await click("Coding Agent"); await click("Claude Code");
+    const nextButton = () => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.trim() === "下一步");
+    expect(nextButton()?.disabled).toBe(true);
     api.installAgentSkill.mockRejectedValueOnce(new Error("配置目录不可写")); await click("安装 Skill");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("配置目录不可写");
+    expect(nextButton()?.disabled).toBe(true);
+    expect(document.querySelector(".cli-guide-agent-stage h3")?.textContent).toBe("选择你的编程助手");
     api.installAgentSkill.mockResolvedValue({ ...ready, clients: ready.clients.map((client) => ({ ...client, skillInstalled: true })) });
     await click("安装 Skill"); expect(api.installAgentSkill).toHaveBeenLastCalledWith("claude-code");
+    expect(nextButton()?.disabled).toBe(false);
+    await click("下一步"); await click("下一步");
     await click("生成第一张图"); await click("复制生成任务");
     const prompt = f.writeText.mock.calls.at(-1)![0] as string;
-    expect(prompt).toMatch(/^\/using-iterlay/u); expect(prompt).toContain("在我确认之前不要提交生成");
+    expect(prompt).toMatch(/^\/using-iterlay/u); expect(prompt).toContain("不再询问是否开始");
     expect(document.body.textContent).not.toContain("会话已连接"); expect(api.generateImage).not.toHaveBeenCalled();
   });
 
   it("reveals the full task for manual copying when clipboard permission is denied", async () => {
     const f = await render(); await click("Coding Agent"); f.writeText.mockRejectedValue(new Error("Clipboard denied"));
+    await click("下一步"); await click("下一步");
     await click("复制检查任务");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("复制失败");
     expect(document.querySelector<HTMLDetailsElement>('.cli-guide-prompt details')?.open).toBe(true);
@@ -116,7 +149,7 @@ describe("CLI getting-started dialog", () => {
     document.documentElement.lang = "en-US"; await loadUiTextCatalog();
     const f = await render();
     await click("Copy Image generation"); expect(f.writeText.mock.calls[0][0]).toContain('"Minimalist coffee cup illustration"');
-    await click("Coding Agent"); await click("Copy readiness task");
+    await click("Coding Agent"); await click("Next"); await click("Next"); await click("Copy readiness task");
     expect(f.writeText.mock.calls.at(-1)![0]).toContain("This is a read-only readiness check");
   });
 });

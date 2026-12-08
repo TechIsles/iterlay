@@ -5,21 +5,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAssistantPanelLayout } from "../src/features/assistant/use-assistant-panel-layout";
 import { ASSISTANT_PANEL_SIZE_STORAGE_KEY } from "../src/lib/assistant-panel-size";
 import { ASSISTANT_DOCK_LAYOUT_STORAGE_KEY } from "../src/lib/assistant-panel-docking";
+import type { AssistantSurface } from "../shared/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
-async function setup() {
+afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+async function setup(assistantAvailable = true) {
   let layout!: ReturnType<typeof useAssistantPanelLayout>;
   let openAssistant!: () => void;
   const onChange = vi.fn(async () => null);
   const root = createRoot(document.createElement("div"));
-  function Harness({ boardId }: { boardId: string }) {
+  function Harness({ boardId, surface }: { boardId: string; surface: AssistantSurface }) {
     const [open, setOpen] = useState(false);
     openAssistant = () => setOpen(true);
-    layout = useAssistantPanelLayout({ boardId, assistantSurface: "canvas-prompt", assistantAvailable: true, assistantOpen: open, rightRailOpen: false, onAssistantDockLayoutChange: onChange });
+    layout = useAssistantPanelLayout({ boardId, assistantSurface: surface, assistantAvailable, assistantOpen: open, rightRailOpen: false, onAssistantDockLayoutChange: onChange });
     return createElement("div", { ref: layout.assistantPanelRef });
   }
-  const render = async (boardId: string) => { await act(async () => root.render(createElement(Harness, { boardId }))); };
+  const render = async (boardId: string, surface: AssistantSurface = "canvas-prompt") => { await act(async () => root.render(createElement(Harness, { boardId, surface }))); };
   await render("one");
   vi.spyOn(layout.assistantPanelRef.current!, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 100, 400, 400));
   const target = document.createElement("button");
@@ -28,6 +29,67 @@ async function setup() {
   return { layout: () => layout, render, onChange, event, target, open: async () => { await act(async () => openAssistant()); }, unmount: async () => { await act(async () => root.unmount()); } };
 }
 describe("assistant panel layout controller", () => {
+  it("keeps an explicitly minimized editor floating across conversation and viewport changes, and restores its sidebar", async () => {
+    const preference = JSON.stringify({ side: "left", width: 360 });
+    localStorage.setItem(ASSISTANT_DOCK_LAYOUT_STORAGE_KEY, preference);
+    const harness = await setup();
+    try {
+      await harness.render("one", "canvas-edit");
+      await act(async () => harness.layout().setEditingAssistantPresentation(true));
+      expect(harness.layout().assistantDockSide).toBeNull();
+      expect(harness.layout().assistantDockCollapsed).toBe(false);
+      expect(harness.onChange).toHaveBeenLastCalledWith(null);
+      await harness.open();
+      await act(async () => window.dispatchEvent(new Event("resize")));
+      expect(harness.layout().assistantDockSide).toBeNull();
+      await act(async () => harness.layout().setEditingAssistantPresentation(false));
+      expect(harness.layout().assistantDockSide).toBe("right");
+      expect(localStorage.getItem(ASSISTANT_DOCK_LAYOUT_STORAGE_KEY)).toBe(preference);
+      await act(async () => harness.layout().setEditingAssistantPresentation(true));
+      await harness.render("one");
+      expect(harness.layout().assistantDockSide).toBe("left");
+      await harness.render("one", "canvas-edit");
+      expect(harness.layout().assistantDockSide).toBe("right");
+    } finally { await harness.unmount(); }
+  });
+  it("docks image editing on the right with AI disabled and restores the ordinary board layout on exit", async () => {
+    const preference = JSON.stringify({ side: "left", width: 360 });
+    localStorage.setItem(ASSISTANT_DOCK_LAYOUT_STORAGE_KEY, preference);
+    const harness = await setup(false);
+    try {
+      await harness.render("one", "canvas-edit");
+      expect(harness.layout().assistantDockSide).toBe("right");
+      expect(harness.layout().assistantDockCollapsed).toBe(false);
+      expect(harness.onChange).toHaveBeenLastCalledWith({ side: "right", width: 360 });
+      expect(localStorage.getItem(ASSISTANT_DOCK_LAYOUT_STORAGE_KEY)).toBe(preference);
+      await harness.render("one");
+      expect(harness.layout().assistantDockSide).toBeNull();
+      expect(harness.onChange).toHaveBeenLastCalledWith(null);
+    } finally { await harness.unmount(); }
+  });
+  it("restores the saved left sidebar after leaving image editing with a conversation open", async () => {
+    localStorage.setItem(ASSISTANT_DOCK_LAYOUT_STORAGE_KEY, JSON.stringify({ side: "left", width: 360 }));
+    const harness = await setup();
+    try {
+      await harness.open();
+      await harness.render("one", "canvas-edit");
+      expect(harness.layout().assistantDockSide).toBe("right");
+      await harness.render("one");
+      expect(harness.layout().assistantDockSide).toBe("left");
+    } finally { await harness.unmount(); }
+  });
+  it("falls back to floating on narrow windows and redocks when the editing viewport widens", async () => {
+    const harness = await setup();
+    try {
+      await harness.render("one", "canvas-edit");
+      vi.stubGlobal("innerWidth", 640);
+      await act(async () => window.dispatchEvent(new Event("resize")));
+      expect(harness.layout().assistantDockSide).toBeNull();
+      vi.stubGlobal("innerWidth", 1158);
+      await act(async () => window.dispatchEvent(new Event("resize")));
+      expect(harness.layout().assistantDockSide).toBe("right");
+    } finally { await harness.unmount(); }
+  });
   it("resizes the floating panel, persists its dimensions, and releases pointer capture", async () => {
     const harness = await setup();
     try {

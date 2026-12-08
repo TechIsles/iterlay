@@ -115,7 +115,20 @@ iterlay image deliver --job <job-id> --delivery-format jpeg \
 
 `job.status=succeeded` 表示原图已生成保存，还需查看 `job.delivery.status`。本地处理失败保留原图，返回非零退出码且不执行 `--out` 导出；可调整交付参数后重试。原图位于 `originalImagePaths`，交付结果位于 `outputImagePaths`，两者分别有真实格式与尺寸元数据。放大不是原生高分辨率生成；JPEG 的透明区域铺白底。
 
-带本地交付参数时，CLI 会先检查后台能力。旧 App 不支持时在导入素材、解析画板和提交生成前明确拒绝，请升级 App 或使用 `--standalone`。
+带本地交付参数时，CLI 会先检查后台能力。旧 App 不支持时在导入素材、解析画板和提交生成前明确拒绝，请升级当前工作区的后台。独立工作区与 App 不共享数据，不要为了绕过兼容性检查切换工作区。
+
+`image deliver` 默认只交付文件，不更换画板当前图片；用户明确要求应用到画板时才加 `--apply-to-board`。默认独立交付要求后台返回 `exportOnlyDeliveryVersion:1`。生成、交付和导出分别通过 `outcome.generation`、`delivery`、`export` 报告；交付/导出失败返回 `ok:false`、非零退出码，并保留 `data` 中的原任务和已生成结果，按 `outcome.nextAction` 恢复，不重复生成。
+
+### 选图交接与跨聊天续接
+
+```sh
+iterlay agent context --json
+iterlay agent sessions --board <board-id> --json
+iterlay agent show <session-id> --json
+iterlay image generate --session <session-id> --prompt "下一张内容" --request-id <new-id> --out ./next.png --json
+```
+
+后台 `agentWorkflowVersion:1` 支持读取 App 当前选择和固定源版本，以及持久创作记录。提交返回 `sessionId`，续接沿用原画板和最近同类任务的模型，成功导出的路径会累计保存。App 结果返回 `links.board` / `links.nodes`，供用户主动打开结果；独立模式不返回本机 App 跳转链接。App 顶部 **Agent 创作** 可一次交接选中图片、查看自动更新的状态并继续原记录。旧的未结束状态在后台重启后标为待核对；继续已有创作不会自动重做旧生成要求。
 
 Codex 账号自动采用原生 `auto` 尺寸与质量；ChatGPT OAuth 中转可显式设置 `iterlay providers set --kind image --provider <id> --image-control-mode automatic`。其他字段与密钥省略时保留。
 
@@ -146,3 +159,7 @@ iterlay image generate --template 'custom:返回的ID' --prompt "春季咖啡新
 复杂模板可使用 `templates create --input template.json` 或 `templates update <id> --input patch.json`，支持 name、description、prompt、category、mode、useCase、fields（id/label/value）、extractionScenario；命令行字段覆盖文件中的同名字段。更新保留未提供的字段，修改 prompt 且未提供 fields 时清除旧结构字段。`--expected-prompt` 可拒绝覆盖已改变的规则。
 
 目前列表包含自定义模板，不包含内置预设。旧版 localStorage 模板会在打开升级后的工作台时迁入共享库；首次迁移前，纯后台 CLI 无法读取这些旧模板。旧客户端不支持新接口，须使用同版本的 App 后台和 CLI。模板不保证模型输出像素级一致，仍需检查生成结果。
+
+### App 与 Coding Agent 同时操作
+
+CLI 生成和画板变更默认增量同步，不自动切换画板、重置视口或清空输入；需要展示结果时才显式调用 `boards open`、`focus_nodes` 或 `fit_board_view`。一次生成/编辑只增加一个创作版本，原图与本地交付图作为同版本文件保留。建议为图片提交固定 `--request-id`，响应丢失后先查询任务，避免重复调用模型。

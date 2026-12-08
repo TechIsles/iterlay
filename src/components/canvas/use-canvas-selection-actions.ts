@@ -12,6 +12,7 @@ import type { GeneratedImage } from "./image-node-model";
 import type { ImageNodeData } from "./ImageNode";
 import { arrangeSelection, type SelectionLayoutMode } from "./selection-layout";
 import type { TextNodeData } from "./TextNode";
+import type { BoardTextNode } from "@shared/types";
 
 const DUPLICATE_OFFSET = 24;
 const SELECTION_LAYOUT_GAP = 40;
@@ -34,9 +35,9 @@ export interface CanvasSelectionImageActions {
 
 export interface CanvasSelectionWorkflowActions {
   createNode?: (
-    type: "canvas" | "text" | "generation" | "video-generation",
+    type: "canvas" | "text" | "note" | "link" | "generation" | "video-generation",
     position: CanvasDropPoint,
-    initial?: { code?: string; framework?: "html" | "react" | "vue"; text?: string; prompt?: string; model?: string; size?: string; count?: number }
+    initial?: { viewMode?: "card" | "preview"; cardWidth?: number; previewWidth?: number; previewHeight?: number; url?: string; title?: string; description?: string; backgroundColor?: string; presentation?: BoardTextNode["presentation"]; textStyle?: BoardTextNode["textStyle"]; displayWidth?: number; displayHeight?: number; heightMode?: "auto" | "manual"; code?: string; framework?: "html" | "react" | "vue"; text?: string; prompt?: string; model?: string; size?: string; count?: number }
   ) => string | void;
   requestDeleteNodes?: (ids: string[]) => Promise<boolean> | boolean | void;
   deleteNodes?: (ids: string[]) => Promise<void> | void;
@@ -125,10 +126,19 @@ export function useCanvasSelectionActions({
       };
       const createdId = node.type === "codeCanvasNode"
         ? workflowActions.createNode?.("canvas", position, { code: node.data.code as string, framework: node.data.framework as "html" | "react" | "vue" })
-        : node.type === "textNode"
+        : node.type === "textNode" || node.type === "noteNode"
         ? workflowActions.createNode?.("text", position, {
-            text: (node.data as unknown as TextNodeData).text
+            text: (node.data as unknown as TextNodeData).text,
+            presentation: (node.data as unknown as TextNodeData).presentation ?? "card",
+            textStyle: (node.data as unknown as TextNodeData).textStyle,
+            title: (node.data as unknown as TextNodeData).title,
+            backgroundColor: (node.data as unknown as TextNodeData).backgroundColor,
+            heightMode: (node.data as unknown as TextNodeData).heightMode,
+            displayWidth: nodeRenderedWidth(node),
+            displayHeight: nodeRenderedHeight(node)
           })
+        : node.type === "linkNode"
+          ? workflowActions.createNode?.("link", position, { viewMode: node.data.viewMode as "card" | "preview", cardWidth: node.data.cardWidth as number, previewWidth: node.data.previewWidth as number, previewHeight: node.data.previewHeight as number, url: node.data.url as string, title: node.data.title as string, description: node.data.description as string, displayWidth: nodeRenderedWidth(node), displayHeight: nodeRenderedHeight(node) })
         : node.type === "videoGenerationNode"
           ? workflowActions.createNode?.(
               "video-generation",
@@ -261,7 +271,7 @@ export function useCanvasSelectionActions({
 }
 
 function isDuplicableWorkflowNode(node: Node): boolean {
-  return node.type === "codeCanvasNode" || node.type === "textNode" || node.type === "generationNode" || node.type === "videoGenerationNode";
+  return node.type === "codeCanvasNode" || node.type === "textNode" || node.type === "noteNode" || node.type === "linkNode" || node.type === "generationNode" || node.type === "videoGenerationNode";
 }
 
 function isPersistedWorkflowNode(node: Node): boolean {

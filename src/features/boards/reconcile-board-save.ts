@@ -1,4 +1,4 @@
-import { isBoardImageNode, type BoardDetail, type BoardNode, type BoardSavePayload } from "@shared/types";
+import { isBoardImageNode, type BoardConnection, type BoardDetail, type BoardNode, type BoardSavePayload } from "@shared/types";
 import { rebaseBoardSnapshot } from "@shared/board-snapshot-merge";
 import { hydrateGeneratedImage, serializeGeneratedImage } from "@/lib/board-node-image";
 import type { GeneratedImage } from "@/components/canvas/image-node-model";
@@ -7,7 +7,7 @@ import type { CanvasNodeLayout } from "@/components/canvas/canvas-history";
 /** Retain edits made while saving, and incorporate previously unseen remote nodes. */
 export function reconcileBoardSave(
   saved: BoardDetail, submitted: BoardSavePayload,
-  current: { images: GeneratedImage[]; workflowNodes: BoardNode[]; positions: Record<string, CanvasNodeLayout> }
+  current: { images: GeneratedImage[]; workflowNodes: BoardNode[]; positions: Record<string, CanvasNodeLayout>; connections?: BoardConnection[] }
 ) {
   const imageById = new Map(current.images.map((image) => [image.id, image]));
   const urls = { ...saved.images };
@@ -17,11 +17,12 @@ export function reconcileBoardSave(
   }
   const localNodes: BoardNode[] = [
     ...current.images.filter((image) => !image.pending && image.path).map((image) => serializeGeneratedImage(image, current.positions[image.id] ?? { x: 0, y: 0 })),
-    ...current.workflowNodes.map((node) => ({ ...node, x: current.positions[node.id]?.x ?? node.x, y: current.positions[node.id]?.y ?? node.y }))
+    ...current.workflowNodes.map((node) => ({ ...node, x: current.positions[node.id]?.x ?? node.x, y: current.positions[node.id]?.y ?? node.y,
+      displayWidth: current.positions[node.id]?.width ?? node.displayWidth, displayHeight: current.positions[node.id]?.height ?? node.displayHeight }))
   ];
   const rebased = rebaseBoardSnapshot(
     { ...saved, nodes: submitted.nodes ?? [], connections: submitted.connections },
-    { ...submitted, nodes: localNodes }, saved
+    { ...submitted, nodes: localNodes, connections: current.connections ?? submitted.connections }, saved
   );
   const nodes = rebased.nodes ?? [];
   const images = nodes.filter(isBoardImageNode).flatMap((node) => {

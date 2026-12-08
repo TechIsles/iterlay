@@ -396,11 +396,10 @@ export function createImageGenerationController(dependencies: GenerationControll
           dataUrl: output.dataUrl,
           jobId: result.job.id,
           width: output.width,
-          height: output.height
+          height: output.height,
+          original: output.original ? { imagePath: output.original.path, width: output.original.width, height: output.original.height } : undefined
         }));
-        const newVersions: ImageVersion[] = produced.flatMap((output, index) => output.original
-          ? [{ path: output.original.path, dataUrl: output.original.dataUrl, jobId: result.job.id, width: output.original.width, height: output.original.height }, deliveredVersions[index]]
-          : [deliveredVersions[index]]);
+        const newVersions: ImageVersion[] = deliveredVersions;
         // 无论当前在哪个画板，先把新版本落盘到发起画板，保证在途编辑结果始终可恢复
         // （退出编辑 / 退出画板再进来都能看到）；后续自动保存是全量覆盖，内容一致不会重复。
         await api.appendBoardNodeVersions(
@@ -410,7 +409,8 @@ export function createImageGenerationController(dependencies: GenerationControll
             imagePath: version.path,
             jobId: version.jobId,
             width: version.width,
-            height: version.height
+            height: version.height,
+            original: version.original
           }))
         );
         boardDetailCacheRef.current.delete(originBoard.id);
@@ -420,7 +420,7 @@ export function createImageGenerationController(dependencies: GenerationControll
             current.map((image) => {
               if (image.id !== editTargetImage.id) return image;
               const base: ImageVersion[] = image.versions ?? [
-                { path: image.path, dataUrl: image.dataUrl, jobId: image.jobId, width: image.width, height: image.height }
+                { path: image.path, dataUrl: image.dataUrl, jobId: image.jobId, width: image.width, height: image.height, original: image.original }
               ];
               const versions = [...base, ...newVersions];
               const newest = versions[versions.length - 1];
@@ -431,6 +431,7 @@ export function createImageGenerationController(dependencies: GenerationControll
                 versions,
                 activeVersion: versions.length - 1,
                 path: newest.path,
+                original: newest.original,
                 dataUrl: newest.dataUrl,
                 jobId: newest.jobId,
                 width: newest.width,
@@ -480,10 +481,7 @@ export function createImageGenerationController(dependencies: GenerationControll
         source: "generated" as const,
         width: output.width,
         height: output.height,
-        ...(output.original ? { versions: [
-          { path: output.original.path, dataUrl: output.original.dataUrl, jobId: result.job.id, width: output.original.width, height: output.original.height },
-          { path: output.path, dataUrl: output.dataUrl, jobId: result.job.id, width: output.width, height: output.height }
-        ], activeVersion: 1 } : {})
+        ...(output.original ? { original: { imagePath: output.original.path, width: output.original.width, height: output.original.height } } : {})
       }));
       if (generationInput.generationNodeId) {
         completedImages = completedImages.map((image) => ({

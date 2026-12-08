@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { IMAGE_OUTPUT_FORMATS } from "../../shared/image-output.js";
 import { normalizeScreenAccessPolicy } from "../../shared/screen-access.js";
+import { normalizeSharingApiBaseUrl } from "../../shared/sharing-auth.js";
 import { existsSync, readFileSync } from "node:fs";
 import { MutationQueue, writeJsonAtomic, writeJsonAtomicSync } from "./atomic-json.js";
 import path from "node:path";
@@ -62,6 +63,7 @@ interface SettingsSchema {
   canvasRelationshipHoverHighlight?: boolean;
   wechatStickerExportEnabled?: boolean;
   onlineImageSharingEnabled?: boolean;
+  onlineSharingApiUrl?: string;
   copyImageFormat?: CopyImageFormat;
   boardSmartSuggestionsEnabled?: boolean;
   boardAssistantEnabled?: boolean;
@@ -231,6 +233,7 @@ export class SettingsStore {
       canvasRelationshipHoverHighlight: current.canvasRelationshipHoverHighlight ?? false,
       wechatStickerExportEnabled: current.wechatStickerExportEnabled ?? false,
       onlineImageSharingEnabled: current.onlineImageSharingEnabled ?? false,
+      onlineSharingApiUrl: current.onlineSharingApiUrl ?? "",
       copyImageFormat: normalizeCopyImageFormat(current.copyImageFormat),
       boardSmartSuggestionsEnabled: current.boardSmartSuggestionsEnabled ?? false,
       boardAssistantEnabled: current.boardAssistantEnabled ?? true,
@@ -297,6 +300,9 @@ export class SettingsStore {
 
   saveSettings(settings: AppSettings): void {
     const current = this.readSettings();
+    const onlineSharingApiUrl = settings.onlineSharingApiUrl === undefined
+      ? current.onlineSharingApiUrl ?? ""
+      : normalizeSharingApiBaseUrl(settings.onlineSharingApiUrl);
     const providers = ensureImageProviders(
       settings.providers.length > 0 ? settings.providers.map((p) => {
         const stored = current.providers.find((provider) => provider.id === p.id);
@@ -386,6 +392,7 @@ export class SettingsStore {
         settings.wechatStickerExportEnabled ?? current.wechatStickerExportEnabled ?? false,
       onlineImageSharingEnabled:
         settings.onlineImageSharingEnabled ?? current.onlineImageSharingEnabled ?? false,
+      onlineSharingApiUrl,
       copyImageFormat: normalizeCopyImageFormat(settings.copyImageFormat ?? current.copyImageFormat),
       boardSmartSuggestionsEnabled: settings.boardSmartSuggestionsEnabled ?? current.boardSmartSuggestionsEnabled ?? false,
       boardAssistantEnabled: settings.boardAssistantEnabled ?? current.boardAssistantEnabled ?? true,
@@ -720,6 +727,7 @@ function migrate(parsed: Partial<SettingsSchema> & LegacySettingsSchema): Settin
     canvasRelationshipHoverHighlight: parsed.canvasRelationshipHoverHighlight,
     wechatStickerExportEnabled: parsed.wechatStickerExportEnabled ?? false,
     onlineImageSharingEnabled: parsed.onlineImageSharingEnabled ?? false,
+    onlineSharingApiUrl: typeof parsed.onlineSharingApiUrl === "string" ? parsed.onlineSharingApiUrl : "",
     copyImageFormat: normalizeCopyImageFormat(parsed.copyImageFormat),
     boardSmartSuggestionsEnabled: parsed.boardSmartSuggestionsEnabled,
     boardAssistantEnabled: parsed.boardAssistantEnabled ?? true,

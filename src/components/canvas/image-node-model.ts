@@ -1,13 +1,14 @@
-import type { ImageDerivation, ImageSource } from "@shared/types";
+import type { BoardNodeVersion, ImageDerivation, ImageSource } from "@shared/types";
 import type { ImageVersionIdentity } from "@shared/image-delivery";
 
-/** 图片的一个编辑版本（索引 0 为原图）。 */
+/** 图片的一个创作版本（索引 0 为首次创作，模型原图另存于 original）。 */
 export interface ImageVersion {
   path: string;
   dataUrl: string;
   jobId: string;
   width?: number;
   height?: number;
+  original?: BoardNodeVersion["original"];
 }
 
 export interface GeneratedImage {
@@ -30,9 +31,11 @@ export interface GeneratedImage {
   derivation?: ImageDerivation;
   width?: number;
   height?: number;
+  original?: BoardNodeVersion["original"];
   versions?: ImageVersion[];
   activeVersion?: number;
   finalVersion?: ImageVersionIdentity;
+  backgroundColor?: string;
   editing?: boolean;
   pendingEditCount?: number;
   queuedEditCount?: number;

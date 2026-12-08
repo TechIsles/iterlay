@@ -9,11 +9,16 @@ import { defaultUserDataPath, standaloneUserDataPath, resolveIterlayApp } from "
 import { connect } from "./runtime.js";
 import { listWorkspaceTools } from "../../electron/workspace-tools.js";
 import { assertInlineMediaByteLength } from "../../shared/media-import.js";
+import { generationOutcome } from "../../shared/agent-workflow.js";
 import type { CodingAgentId } from "../../shared/agent-integration.js";
 
 const HELP = `Iterlay CLI — 图片、视频与画板；支持 App 和独立 Node 运行时
 
 iterlay status                         工作区状态
+iterlay agent context                  当前画板选择及固定源版本
+iterlay agent sessions [--board <id>]   持久创作记录
+iterlay agent show <id>                读取创作记录与结果，使用 --session <id> 继续生成
+iterlay agent start --board <id> [--node <id>] [--prompt <text>]  创建创作记录（不生成）
 iterlay providers list [--kind image]   已保存的模型服务（不包含密钥）
 iterlay providers show <id>             查看配置（不包含密钥）
 iterlay providers set --kind image|video|audio --provider <id> --model <id> [配置选项]
@@ -29,7 +34,7 @@ iterlay image slice --path <managed-path> --rows 3 --columns 4 [--out <directory
 iterlay image edit --input <file> --prompt <text> [--out <file>]
 iterlay video generate --prompt <text> [--board <id>]
 iterlay tasks list|get|wait|cancel [task-id] [--kind video] [--out <file>]
-iterlay boards list|create|show|open [id] [--name <name>]
+iterlay boards list|active|create|show|open [id] [--name <name>]
 iterlay assets list|import|export [--input <file>] [--path <managed-path>] [--out <file>]
 iterlay templates list|show [id]       查询可复用模板
 iterlay templates create --name <name> --prompt <rules>
@@ -47,6 +52,8 @@ iterlay server stop                    停止独立后台
 
 通用选项：--json --async --provider <id> --model <id> --board <id>
 --standalone --user-data-path <path> --app-path <path> --no-launch --timeout <seconds>
+--session <id> 沿用创作画板与模型；--request-id <id> 图片提交去重
+image deliver 默认只交付文件；--apply-to-board 才更新画板当前版本。
 有 App 时默认连接 App；未安装时自动使用独立 Node 后台。--standalone 强制独立工作区。
 --no-launch 仅连接已有服务。图片接口：--api-mode images|responses --generation-endpoint <path> --reference-endpoint <path>。
 生成：--size auto --n 1 --quality high --background transparent
@@ -59,8 +66,8 @@ ChatGPT OAuth 中转：providers set --kind image --provider <id> --image-contro
 type Flags = Record<string, string[]>;
 function parse(argv: string[]): { words: string[]; flags: Flags } {
   const words: string[] = [], flags: Flags = {};
-  const bools = new Set(["json", "async", "no-launch", "overwrite", "help", "version", "default", "api-key-stdin", "clear-api-key", "standalone"]);
-  const values = new Set(["template", "description", "category", "mode", "use-case", "expected-prompt", "agent", "home", "kind", "provider", "model", "prompt", "input", "out", "path", "board", "name", "size", "quality", "style", "background", "output-format", "frames", "frame-duration-ms", "n", "reference", "ratio", "duration", "resolution", "timeout", "request-id", "app-path", "user-data-path", "type", "base-url", "voice", "speech-endpoint", "connection-provider", "saved-model", "api-key-env", "rows", "columns", "margin", "gap", "crops", "node", "api-mode", "generation-endpoint", "reference-endpoint", "job", "delivery-format", "delivery-size", "delivery-quality", "fit", "image-control-mode"]);
+  const bools = new Set(["json", "async", "no-launch", "overwrite", "help", "version", "default", "api-key-stdin", "clear-api-key", "standalone", "apply-to-board"]);
+  const values = new Set(["template", "description", "category", "mode", "use-case", "expected-prompt", "agent", "home", "kind", "provider", "model", "prompt", "input", "out", "path", "board", "name", "size", "quality", "style", "background", "output-format", "frames", "frame-duration-ms", "n", "reference", "ratio", "duration", "resolution", "timeout", "request-id", "app-path", "user-data-path", "type", "base-url", "voice", "speech-endpoint", "connection-provider", "saved-model", "api-key-env", "rows", "columns", "margin", "gap", "crops", "node", "api-mode", "generation-endpoint", "reference-endpoint", "job", "delivery-format", "delivery-size", "delivery-quality", "fit", "image-control-mode", "session"]);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) { words.push(arg); continue; }
@@ -121,7 +128,7 @@ async function main(): Promise<void> {
   const standalone = Boolean(flags.standalone) || words[0] === "serve" || (!get("app-path") && !await resolveIterlayApp());
   const userDataPath = get("user-data-path") ?? process.env.ITERLAY_USER_DATA_PATH ?? (standalone ? standaloneUserDataPath() : defaultUserDataPath());
   const [group, action, id] = words;
-  const output = (data: unknown) => process.stdout.write(JSON.stringify(flags.json ? { schemaVersion: 1, ok: true, data } : data, (key, value: unknown) => key === "previewImageDataUrls" ? undefined : value, 2) + "\n");
+  const output = (data: unknown, error?: { code: string; message: string }) => { if (error) process.exitCode = 1; process.stdout.write(JSON.stringify(flags.json ? { schemaVersion: 1, ok: !error, data, ...(error ? { error } : {}) } : data, (key, value: unknown) => key === "previewImageDataUrls" ? undefined : value, 2) + "\n"); };
   if (group === "guard" && action === "descriptor") {
     output(JSON.parse(await readFile(path.resolve(moduleDir,"../guard/command.iterlay.json"),"utf8")));
     return;
@@ -154,24 +161,53 @@ async function main(): Promise<void> {
   let deliverySupported: Promise<boolean> | undefined;
   const requireDelivery = async () => {
     deliverySupported ??= runtimeCall("status").then((status) => record(status).imageDeliveryVersion === 1);
-    if (!await deliverySupported) throw new Error("当前后台尚不支持本地交付，请升级 App 或使用 --standalone；未提交生成请求。");
+    if (!await deliverySupported) throw new Error("当前后台尚不支持本地交付，请升级当前工作区的后台；未提交生成请求。");
   };
   const call = async (method: string, args: Record<string, unknown> = {}) => {
     if (method === "retry_image_delivery" || ["generate_image", "edit_image"].includes(method) && args.delivery !== undefined) {
       await requireDelivery();
     }
+    if (method === "retry_image_delivery" && args.applyToBoard !== true) {
+      if (record(await runtimeCall("status")).exportOnlyDeliveryVersion !== 1) throw new Error("当前后台不支持独立交付文件，请先更新后台；未修改画板或提交生成。");
+    }
     return runtimeCall(method, args);
   };
+  const recordExports = async (task: Record<string, unknown>) => {
+    if (!task.sessionId || !Array.isArray(task.exportedPaths) || !task.exportedPaths.length) return;
+    try { await call("record_agent_export", { sessionId: task.sessionId, taskId: task.generationId ?? task.videoGenerationId, exportedPaths: task.exportedPaths }); }
+    catch { task.warnings = [...(Array.isArray(task.warnings) ? task.warnings : []), "文件已导出，但创作记录中的导出路径未同步。请保留本次返回的路径。"]; }
+  };
+  const exportResult = async (task: Record<string, unknown>, paths: string[], video = false): Promise<boolean> => {
+    try {
+      task.exportedPaths = await exportFiles(call, paths, get("out")!, Boolean(flags.overwrite));
+      task.outcome = generationOutcome(task, "succeeded");
+      await recordExports(task);
+      return true;
+    } catch (error) {
+      task.outcome = generationOutcome(task, "failed");
+      output(task, { code: "EXPORT_FAILED", message: `作品已生成，导出失败，待处理：${error instanceof Error ? error.message : String(error)}。使用原任务 tasks wait${video ? " --kind video" : ""} --out 重试。` });
+      return false;
+    }
+  };
+  if (group === "agent") {
+    if (action === "context") output(await call("get_agent_context", get("board") ? { boardId: get("board"), ...(flags.node ? { nodeIds: flags.node } : {}) } : {}));
+    else if (action === "sessions") output(await call("list_agent_sessions", get("board") ? { boardId: get("board") } : {}));
+    else if (action === "show" && id) output(await call("get_agent_session", { sessionId: id }));
+    else if (action === "start" && get("board")) output(await call("create_agent_session", { boardId: get("board"), nodeIds: flags.node ?? [], instruction: get("prompt"), title: get("name") }));
+    else throw new Error("请使用 agent context|sessions|show <id>|start --board <id>。");
+    return;
+  }
   if (group === "server" && action === "stop") { output(await call("shutdown")); return; }
   if (group === "status" || group === "doctor") { output(await call("status")); return; }
   if (group === "image" && action === "deliver") {
     const jobId = get("job") ?? id;
     if (!jobId) throw new Error("缺少 --job；请使用 tasks get 返回的 job.id。");
-    const result = record(await call("retry_image_delivery", { jobId, delivery: deliveryOptions() }));
+    const result = record(await call("retry_image_delivery", { jobId, delivery: deliveryOptions(), applyToBoard: Boolean(flags["apply-to-board"]) }));
     if (get("out") && record(record(result.job).delivery).status !== "failed") {
-      result.exportedPaths = await exportFiles(call, (result.images as Array<{ path: string }> ?? []).map((image) => image.path), get("out")!, Boolean(flags.overwrite));
+      result.status = "succeeded";
+      if (!await exportResult(result, (result.images as Array<{ path: string }> ?? []).map((image) => image.path))) return;
     }
-    output(result); if (record(record(result.job).delivery).status === "failed") process.exitCode = 1; return;
+    output(result, record(record(result.job).delivery).status === "failed" ? { code: "DELIVERY_FAILED", message: "原图已保留，交付待处理；调整交付参数后重试 image deliver。" } : undefined); return;
   }
   if (group === "providers" && action === "list") { output(await call("list_providers", get("kind") ? { kind: get("kind") } : {})); return; }
   if (group === "providers" && action === "show") { output(await call("get_provider", { providerId: id ?? get("provider") })); return; }
@@ -277,10 +313,23 @@ async function main(): Promise<void> {
     if (action === "edit" && !get("input")) throw new Error("缺少 --input。");
     if (!video && deliveryOptions()) await requireDelivery();
     let boardId = get("board");
+    let continuation: Record<string, unknown> | undefined;
+    if (get("session")) {
+      if (record(await call("status")).agentWorkflowVersion !== 1) throw new Error("当前后台不支持创作续接，请先更新后台；未提交生成。");
+      continuation = record(await call("get_agent_session", { sessionId: get("session") }));
+      if (boardId && boardId !== continuation.boardId) throw new Error("指定画板与创作记录不一致，未提交生成。");
+      boardId = String(continuation.boardId);
+    }
     if (!boardId) {
       boardId = String(record(await call("resolve_generation_board")).boardId);
     }
     const args: Record<string, unknown> = { templateId: get("template"), boardId, prompt: get("prompt"), providerId: get("provider"), model: get("model"), size: get("size"), quality: get("quality"), background: get("background"), style: get("style"), n: get("n") ? Number(get("n")) : 1 };
+    if (continuation) {
+      args.sessionId = get("session");
+      const previous = (Array.isArray(continuation.tasks) ? continuation.tasks : []).filter(task => record(task).kind === (video ? "video" : "image")).at(-1);
+      args.providerId ??= record(previous).providerId;
+      args.model ??= record(previous).model;
+    }
     if (!video) { args.delivery = deliveryOptions(); args.outputFormat = get("output-format"); args.frameCount = get("frames") ? Number(get("frames")) : undefined; args.frameDurationMs = get("frame-duration-ms") ? Number(get("frame-duration-ms")) : undefined; }
     if (flags.reference) args[video ? "referenceImagePaths" : "referencePaths"] = await Promise.all(flags.reference.map((file) => importFile(call, file, boardId)));
     if (action === "edit") { if (!get("input")) throw new Error("缺少 --input。"); args.sourcePath = await importFile(call, get("input")!, boardId); }
@@ -309,10 +358,10 @@ async function main(): Promise<void> {
   }
   if (get("out") && (video || record(record(task.job).delivery).status !== "failed")) {
     const paths = video ? [String(record(task.video).path)] : (task.images as Array<{ path: string }> ?? []).map((image) => image.path);
-    try { task.exportedPaths = await exportFiles(call, paths, get("out")!, Boolean(flags.overwrite)); }
-    catch (error) { throw new Error(`生成已完成，任务 ${taskId}；导出失败：${error instanceof Error ? error.message : String(error)}。可再次 tasks wait 导出。`); }
+    if (!await exportResult(task, paths, video)) return;
   }
-  output(task);
+  task.outcome ??= generationOutcome(task);
+  output(task, !video && record(record(task.job).delivery).status === "failed" ? { code: "DELIVERY_FAILED", message: "图片已生成，原图已保留，交付待处理。" } : undefined);
 }
 void main().catch((error) => {
   const message = error instanceof Error ? error.message : String(error);

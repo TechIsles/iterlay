@@ -46,9 +46,9 @@ describe("saving masked agent edit requests", () => {
         onApply: apply, onInterpretRelaxFlow: vi.fn(), onRefineRelaxFlow: vi.fn(), onGenerateRelaxFlow: vi.fn(),
         onSaveAgentRequest: save, onBack: back, onClose: vi.fn()
       })));
-      expect(button("保存给 Agent").disabled).toBe(true);
+      expect(button("交给 Agent").disabled).toBe(true);
       await act(async () => button("识别主体区域").click());
-      await act(async () => button("保存给 Agent").click());
+      await act(async () => button("交给 Agent").click());
       expect(save).toHaveBeenCalledWith(expect.objectContaining({ sourceVersionIndex: 1, instruction: "", maskDataUrl: "data:image/png;base64,MASK", regions: [] }));
       expect(button("正在保存修改请求…").disabled).toBe(true);
       expect(button("返回普通编辑").disabled).toBe(true);
@@ -56,8 +56,8 @@ describe("saving masked agent edit requests", () => {
       expect(back).not.toHaveBeenCalled();
       await act(async () => rejectSave(new Error("Disk full")));
       expect(document.body.textContent).toContain("Disk full");
-      expect(button("保存给 Agent").disabled).toBe(false);
-      await act(async () => button("保存给 Agent").click());
+      expect(button("交给 Agent").disabled).toBe(false);
+      await act(async () => button("交给 Agent").click());
       expect(save).toHaveBeenCalledTimes(2);
       expect(save.mock.calls[1][0]).toEqual(save.mock.calls[0][0]);
       expect(apply).not.toHaveBeenCalled();

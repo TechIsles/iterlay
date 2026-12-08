@@ -17,6 +17,7 @@ import {
   Check,
   Copy,
   History,
+  Minimize2,
   Pencil,
   Play,
   RotateCcw,
@@ -225,6 +226,17 @@ export function AssistantChat(props: Props): React.ReactElement {
                 onClick={startNew}
               >
                 <Pencil size={17} />
+              </button>
+            ) : null}
+            {props.onMinimize ? (
+              <button
+                type="button"
+                className="create-chat-icon-button"
+                aria-label={uiText("缩小为悬浮输入框")}
+                title={uiText("缩小为悬浮输入框")}
+                onClick={props.onMinimize}
+              >
+                <Minimize2 size={17} />
               </button>
             ) : null}
             {props.onClose ? (

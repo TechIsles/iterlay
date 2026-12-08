@@ -95,7 +95,8 @@ export class BoardImageTrashStore {
     for (const record of await this.read()) {
       paths.add(path.resolve(record.node.imagePath));
       if (record.node.derivation?.sourceImagePath) paths.add(path.resolve(record.node.derivation.sourceImagePath));
-      for (const version of record.node.versions ?? []) paths.add(path.resolve(version.imagePath));
+      if (record.node.original) paths.add(path.resolve(record.node.original.imagePath));
+      for (const version of record.node.versions ?? []) { paths.add(path.resolve(version.imagePath)); if (version.original) paths.add(path.resolve(version.original.imagePath)); }
     }
     return paths;
   }

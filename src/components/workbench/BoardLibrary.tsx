@@ -137,6 +137,10 @@ export function BoardLibrary({
   );
 
   useEffect(() => {
+    if (boardCounts.empty === 0) setFilter("all");
+  }, [boardCounts.empty]);
+
+  useEffect(() => {
     onInteractionLockChange?.(interactionLocked);
   }, [interactionLocked, onInteractionLockChange]);
 
@@ -374,6 +378,7 @@ export function BoardLibrary({
             {isRenaming ? (
               <Input
                 autoFocus
+                variant="inline"
                 value={renameValue}
                 onChange={(event) => setRenameValue(event.target.value)}
                 onBlur={commitRename}
@@ -461,7 +466,9 @@ export function BoardLibrary({
                   value={filter}
                   options={[
                     { value: "all", label: uiText("全部"), count: boardCounts.all },
-                    { value: "empty", label: uiText("空画板"), count: boardCounts.empty }
+                    ...(boardCounts.empty > 0
+                      ? [{ value: "empty" as const, label: uiText("空画板"), count: boardCounts.empty }]
+                      : [])
                   ]}
                   ariaLabel={uiText("画板筛选")}
                   disabled={interactionLocked}
@@ -596,6 +603,7 @@ export function BoardLibrary({
                         {isRenaming ? (
                           <Input
                             autoFocus
+                            variant="inline"
                             value={renameValue}
                             onChange={(event) => setRenameValue(event.target.value)}
                             onBlur={commitRename}

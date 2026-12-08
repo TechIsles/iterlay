@@ -1,3 +1,4 @@
+import { CanvasColorPicker } from "./CanvasColorPicker";
 import { useUiText } from "@/i18n";
 import { createContext, lazy, Suspense, useContext, useId } from "react";
 import { MiniMap, NodeToolbar, Position, ViewportPortal, type MiniMapNodeProps, type Node } from "@xyflow/react";
@@ -79,6 +80,8 @@ interface CanvasSelectionToolbarProps {
   referenceDisabled: boolean;
   shareDisabled: boolean;
   referenceTooltip: string;
+  backgroundColor?: string;
+  onBackgroundChange?: (color: string | undefined) => void;
   onArrange: (mode: SelectionLayoutMode) => void;
   onDuplicate: (nodes: Node[]) => void;
   onExportWechat: () => void;
@@ -126,6 +129,7 @@ export function CanvasSelectionToolbar(props: CanvasSelectionToolbarProps): Reac
       >
         <span className="px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">{uiText("已选 ")}{selectedNodes.length} {uiText("张")}</span>
         <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />
+        {props.onBackgroundChange ? <CanvasColorPicker value={props.backgroundColor} onChange={props.onBackgroundChange} label={uiText("批量设置底色")} /> : null}
         <ToolbarIcon title={uiText("横向排列")} onClick={() => props.onArrange("horizontal")}><GalleryHorizontal className="h-4 w-4" /></ToolbarIcon>
         <ToolbarIcon title={uiText("纵向排列")} onClick={() => props.onArrange("vertical")}><GalleryVertical className="h-4 w-4" /></ToolbarIcon>
         <ToolbarIcon title={uiText("表格排列")} onClick={() => props.onArrange("grid")}><Grid3X3 className="h-4 w-4" /></ToolbarIcon>
